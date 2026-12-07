@@ -1,0 +1,1328 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import {
+  ArrowLeft,
+  Award,
+  BadgeCheck,
+  Briefcase,
+  Building2,
+  Calculator,
+  CalendarDays,
+  ChevronRight,
+  CircleAlert,
+  Clock,
+  History,
+  Hourglass,
+  IdCard,
+  Loader2,
+  Mail,
+  Pencil,
+  Plus,
+  Save,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  TreePalm,
+  TrendingUp,
+  UserCheck,
+  UserRound,
+  Users,
+  UserX,
+  X,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { usePais } from "./PaisContext";
+
+/* ================= Configuración ================= */
+const API_URL = "http://localhost:3002/api";
+const USUARIO = "omartinez@loto.hn";
+
+const CODIGO_PAIS = { HN: "HN", SV: "SV", NI: "NIC" } as const;
+const NOMBRE_PAIS = { HN: "Honduras", SV: "El Salvador", NI: "Nicaragua" } as const;
+const DOC_FISCAL = { HN: "RTN", SV: "NIT", NI: "RUC" } as const;
+const SEGURO_SOCIAL = { HN: "IHSS", SV: "ISSS", NI: "INSS" } as const;
+
+const APPS_APROBACION = ["Vacaciones", "Horas Extra", "Caja Chica", "Permisos", "Viáticos"];
+const POR_PAGINA = 40;
+
+/* ================= Tipos ================= */
+type Columna = { name: string; type: string; maxLength: number | null; nullable: boolean; editable: boolean };
+type Clave =
+  | "codigo" | "nombre" | "correo" | "area" | "departamento" | "puesto"
+  | "jefe" | "ingreso" | "oficina" | "activo" | "egreso";
+type Meta = { columnas: Columna[]; mapa: Partial<Record<Clave, string>> };
+type Empleado = Record<string, unknown> & { id_usuario: number };
+type Area = { id_area: number; name: string };
+type Departamento = { id_department: number; id_area: number; name: string };
+type Resumen = {
+  fecha_ingreso: string | null; fecha_calculo: string | null; acumulado: number;
+  dias_tomados: number; horas_tomadas: number; saldo: number; regla: string; horas_por_dia: number;
+};
+type RegistroVacacion = {
+  id_vacacion: number; fecha_inicio: string; fecha_fin: string | null; dias: number; horas: number;
+  comentario: string | null; Created: string; CreatedBy: string;
+};
+type Aprobador = { id_registro: number; app: string; id_aprobador: number; aprobador: string | null; correo: string | null; CreatedBy: string };
+type Cambio = { id_historial: number; campo: string; valor_anterior: string | null; valor_nuevo: string | null; Created: string; CreatedBy: string };
+type Pestana = "info" | "vacaciones" | "aprobadores" | "historial";
+type Estado = "todos" | "activos" | "inactivos";
+type CodigoPais = keyof typeof CODIGO_PAIS;
+
+/* ================= Utilidades ================= */
+async function pedir<T = unknown>(url: string, opciones: RequestInit = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, { ...opciones, headers: { "Content-Type": "application/json" } });
+  } catch {
+    throw new Error("No hay conexión con el servidor. Revisa que esté corriendo «npm.cmd run server».");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.mensaje ?? data?.error ?? `Error del servidor (${res.status}).`);
+  return data as T;
+}
+
+const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : "Ocurrió un error inesperado.");
+const txt = (v: unknown) => (v === null || v === undefined ? "" : String(v).trim());
+const valor = (e: Empleado | null, col?: string) => (e && col ? txt(e[col]) : "");
+
+const TIPOS_FECHA = ["date", "datetime", "datetime2", "smalldatetime", "datetimeoffset"];
+const TIPOS_NUMERO = ["int", "bigint", "smallint", "tinyint", "decimal", "numeric", "float", "real", "money", "smallmoney"];
+
+function fechaCorta(v: unknown) {
+  const s = txt(v);
+  if (!s) return "—";
+  const d = new Date(s.length === 10 ? `${s}T00:00:00Z` : s);
+  if (isNaN(d.getTime())) return s;
+  return d.toLocaleDateString("es-HN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+function fechaHora(v: unknown) {
+  const s = txt(v);
+  if (!s) return "—";
+  const d = new Date(s);
+  return isNaN(d.getTime())
+    ? s
+    : d.toLocaleString("es-HN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function aniosDesde(v: unknown): number | null {
+  const s = txt(v);
+  if (!s) return null;
+  const d = new Date(s.slice(0, 10) + "T00:00:00Z");
+  if (isNaN(d.getTime())) return null;
+  return Math.max(0, (Date.now() - d.getTime()) / (365.25 * 24 * 3600 * 1000));
+}
+
+const formatoAnios = (n: number | null) => (n === null ? "—" : `${n.toFixed(1)} años`);
+const numero = (n: number) => n.toLocaleString("es-HN", { maximumFractionDigits: 2 });
+
+function esActivo(v: unknown) {
+  const s = txt(v).toLowerCase();
+  return s === "1" || s === "true" || s === "activo" || s === "a";
+}
+
+function iniciales(nombre: string) {
+  const p = nombre.split(/\s+/).filter(Boolean);
+  return ((p[0]?.[0] ?? "") + (p.length > 2 ? p[2][0] : p[1]?.[0] ?? "")).toUpperCase() || "?";
+}
+
+const COLORES_AVATAR = [
+  "from-loto-azul to-loto-azul-oscuro",
+  "from-loto-naranja to-loto-naranja-oscuro",
+  "from-sky-500 to-blue-700",
+  "from-emerald-500 to-teal-700",
+  "from-violet-500 to-indigo-700",
+  "from-rose-500 to-pink-700",
+];
+const colorAvatar = (n: string) => COLORES_AVATAR[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORES_AVATAR.length];
+
+function hoyISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function diasHabiles(inicio: string, fin: string) {
+  if (!inicio || !fin) return 0;
+  const a = new Date(inicio + "T00:00:00Z");
+  const b = new Date(fin + "T00:00:00Z");
+  if (isNaN(a.getTime()) || isNaN(b.getTime()) || b < a) return 0;
+  let n = 0;
+  for (const d = new Date(a); d <= b; d.setUTCDate(d.getUTCDate() + 1)) {
+    const dia = d.getUTCDay();
+    if (dia !== 0 && dia !== 6) n++;
+  }
+  return n;
+}
+
+/* ================= Etiquetas y campos ================= */
+function etiqueta(col: string, pais: CodigoPais) {
+  const k = col.toLowerCase();
+  const fijas: Record<string, string> = {
+    id_usuario: "ID", cod_user: "Código de empleado", name: "Nombre completo", email: "Correo electrónico",
+    area_correo: "Correo del jefe / área", identification: "Identificación", tax_number: DOC_FISCAL[pais],
+    social_security_number: SEGURO_SOCIAL[pais], genero: "Género", gender: "Género", date_of_birth: "Fecha de nacimiento",
+    marital_status: "Estado civil", active: "Estado", organization: "Grupo / Organización", head_office: "Oficina",
+    id_posicion: "ID de posición", position: "Puesto", puesto: "Puesto", area: "Área", department: "Departamento",
+    hire_date: "Fecha de ingreso", contract_date: "Fecha de contratación", contract_type: "Tipo de contrato",
+    category: "Categoría", categoria: "Categoría", jornada: "Jornada", bank: "Banco", bank_account: "Cuenta bancaria",
+    address: "Dirección", phone: "Teléfono", termination_date: "Fecha de egreso", nationality: "Nacionalidad",
+  };
+  if (fijas[k]) return fijas[k];
+  const reglas: [RegExp, string][] = [
+    [/hire|ingreso|admission|entry/, "Fecha de ingreso"], [/contrat|contract/, "Contrato"],
+    [/boss|jefe|manager|supervisor|immediate/, "Jefe inmediato"], [/birth|nacim/, "Fecha de nacimiento"],
+    [/bank_account|cuenta/, "Cuenta bancaria"], [/bank|banco/, "Banco"], [/phone|tel|cel/, "Teléfono"],
+    [/address|direcc/, "Dirección"], [/municip/, "Municipio de residencia"], [/licen/, "N.° de licencia"],
+    [/vehic/, "Vehículo"], [/fuel|combust/, "Tipo de combustible"], [/overtime|extra/, "Acceso a horas extra"],
+  ];
+  const r = reglas.find(([re]) => re.test(k));
+  const base = col.replace(/_/g, " ").replace(/\s+/g, " ").trim();
+  return r ? (r[1] === "Contrato" ? base.charAt(0).toUpperCase() + base.slice(1) : r[1]) : base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+const OPCIONES: Record<string, string[]> = {
+  genero: ["Masculino", "Femenino"],
+  gender: ["Masculino", "Femenino"],
+  marital_status: ["Soltero/a", "Casado/a", "Unión Libre", "Divorciado/a", "Viudo/a"],
+  organization: ["LOTO", "LOVEO", "Intercompany-CBN"],
+};
+
+const OCULTOS = ["id_usuario", "pais", "created", "createdby", "modified", "modifiedby"];
+
+const GRUPOS: { titulo: string; icono: LucideIcon; prueba: RegExp }[] = [
+  { titulo: "Datos laborales", icono: Briefcase, prueba: /cod_user|^name$|email|correo|organiz|area|depart|posit|puesto|posicion|boss|jefe|manager|supervis|office|oficina|active|hire|ingreso|admission|entry|contrat|contract|categor|jornada|overtime|extra|egreso|termination/ },
+  { titulo: "Identificación y datos personales", icono: IdCard, prueba: /identif|tax|social|genero|gender|birth|nacim|marital|civil|nacional|dni|rtn|nit|ruc|ihss|isss|inss/ },
+  { titulo: "Contacto y residencia", icono: Building2, prueba: /phone|tel|cel|address|direcc|resid|municip|city|ciudad|depto|contact|emerg/ },
+];
+
+function grupoDe(col: string) {
+  const k = col.toLowerCase();
+  const i = GRUPOS.findIndex((g) => g.prueba.test(k));
+  return i === -1 ? GRUPOS.length : i;
+}
+
+function aTextoCampo(c: Columna, v: unknown) {
+  if (v === null || v === undefined) return "";
+  if (TIPOS_FECHA.includes(c.type)) return String(v).slice(0, 10);
+  if (c.type === "bit") return v === true || v === 1 || v === "1" || v === "true" ? "1" : "0";
+  return String(v);
+}
+
+const CAMPO =
+  "h-12 w-full rounded-2xl border-2 border-transparent bg-slate-100 px-4 text-slate-800 outline-none transition focus:border-loto-azul focus:bg-white disabled:cursor-default disabled:bg-slate-50 disabled:text-slate-600";
+const BOTON_PRIMARIO =
+  "flex h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-loto-naranja to-loto-naranja-oscuro px-6 font-bold text-white shadow-lg shadow-loto-naranja/30 transition hover:-translate-y-0.5 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0";
+const BOTON_AZUL =
+  "flex h-12 items-center justify-center gap-2 rounded-2xl bg-loto-azul px-6 font-bold text-white shadow-lg shadow-loto-azul/25 transition hover:bg-loto-azul-oscuro disabled:cursor-not-allowed disabled:opacity-50";
+
+/* ================= Piezas pequeñas ================= */
+function Avatar({ nombre, tam = "md" }: { nombre: string; tam?: "sm" | "md" | "lg" }) {
+  const t = tam === "lg" ? "h-20 w-20 text-2xl" : tam === "sm" ? "h-10 w-10 text-sm" : "h-14 w-14 text-lg";
+  return (
+    <div className={`flex shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br font-extrabold text-white shadow-md ${t} ${colorAvatar(nombre)}`}>
+      {iniciales(nombre)}
+    </div>
+  );
+}
+
+function EstadoBadge({ activo }: { activo: boolean }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${activo ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"}`}>
+      <span className={`h-2 w-2 rounded-full ${activo ? "bg-emerald-500" : "bg-red-500"}`} />
+      {activo ? "Activo" : "Inactivo"}
+    </span>
+  );
+}
+
+function Kpi({ icono: Icono, titulo, valor: v, detalle, tono = "blanco" }: { icono: LucideIcon; titulo: string; valor: ReactNode; detalle?: string; tono?: "blanco" | "azul" | "naranja" | "verde" }) {
+  const estilos = {
+    blanco: "bg-white/10 text-white ring-1 ring-white/15 backdrop-blur",
+    azul: "bg-white text-slate-800 ring-1 ring-slate-100",
+    naranja: "bg-gradient-to-br from-loto-naranja to-loto-naranja-oscuro text-white shadow-lg shadow-loto-naranja/30",
+    verde: "bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/25",
+  }[tono];
+  const icono = tono === "azul" ? "bg-loto-azul/10 text-loto-azul" : "bg-white/20 text-white";
+  return (
+    <div className={`rounded-2xl p-4 ${estilos}`}>
+      <div className="flex items-center gap-3">
+        <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${icono}`}>
+          <Icono className="h-5 w-5" />
+        </span>
+        <span className={`text-xs font-bold uppercase tracking-wider ${tono === "azul" ? "text-slate-500" : "text-white/80"}`}>{titulo}</span>
+      </div>
+      <p className="mt-3 text-3xl font-extrabold">{v}</p>
+      {detalle && <p className={`mt-1 text-xs ${tono === "azul" ? "text-slate-500" : "text-white/75"}`}>{detalle}</p>}
+    </div>
+  );
+}
+
+function Dato({ icono: Icono, titulo, valor: v }: { icono: LucideIcon; titulo: string; valor: string }) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl p-3 transition hover:bg-slate-50">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-loto-azul/10 text-loto-azul">
+        <Icono className="h-4 w-4" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-400">{titulo}</p>
+        <p className="break-words font-semibold text-slate-800">{v || "—"}</p>
+      </div>
+    </div>
+  );
+}
+
+function Aviso({ texto, onCerrar }: { texto: string; onCerrar: () => void }) {
+  useEffect(() => {
+    const t = window.setTimeout(onCerrar, 3500);
+    return () => window.clearTimeout(t);
+  }, [texto, onCerrar]);
+  return (
+    <div role="status" className="animate-aparecer fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-2xl bg-slate-900 px-5 py-4 font-semibold text-white shadow-2xl">
+      <BadgeCheck className="h-5 w-5 text-emerald-400" /> {texto}
+    </div>
+  );
+}
+
+function ErrorCaja({ texto, onReintentar }: { texto: string; onReintentar?: () => void }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-3xl border border-red-100 bg-red-50 p-5 text-red-700 sm:flex-row sm:items-center sm:justify-between">
+      <span className="flex items-center gap-3 font-semibold"><CircleAlert className="h-5 w-5 shrink-0" /> {texto}</span>
+      {onReintentar && (
+        <button type="button" onClick={onReintentar} className="rounded-xl bg-white px-4 py-2 font-bold text-red-700 shadow-sm hover:bg-red-100">
+          Reintentar
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Cargando({ texto = "Cargando..." }: { texto?: string }) {
+  return (
+    <div className="flex items-center justify-center gap-3 py-16 font-semibold text-slate-500">
+      <Loader2 className="h-6 w-6 animate-spin text-loto-azul" /> {texto}
+    </div>
+  );
+}
+
+/* ================= Pantalla principal ================= */
+export default function ConsultaEmpleados() {
+  const { pais } = usePais();
+  const codigo = CODIGO_PAIS[pais];
+
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [empleados, setEmpleados] = useState<Empleado[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+  const [busqueda, setBusqueda] = useState("");
+  const [filtroArea, setFiltroArea] = useState("");
+  const [estado, setEstado] = useState<Estado>("todos");
+  const [limite, setLimite] = useState(POR_PAGINA);
+  const [seleccionado, setSeleccionado] = useState<number | null>(null);
+  const [fichaId, setFichaId] = useState<number | null>(null);
+  const [aviso, setAviso] = useState("");
+  const cerrarAviso = useCallback(() => setAviso(""), []);
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    setError("");
+    try {
+      const [m, e] = await Promise.all([
+        pedir<Meta>(`${API_URL}/empleados/meta`),
+        pedir<Empleado[]>(`${API_URL}/empleados?pais=${codigo}`),
+      ]);
+      setMeta(m);
+      setEmpleados(e);
+    } catch (err) {
+      setError(mensajeDe(err));
+    } finally {
+      setCargando(false);
+    }
+  }, [codigo]);
+
+  useEffect(() => {
+    setBusqueda("");
+    setFiltroArea("");
+    setEstado("todos");
+    setSeleccionado(null);
+    setFichaId(null);
+    cargar();
+  }, [cargar]);
+
+  const m = meta?.mapa ?? {};
+
+  const areasLista = useMemo(
+    () => [...new Set(empleados.map((e) => valor(e, m.area)).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [empleados, m.area]
+  );
+
+  const filtrados = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    return empleados.filter((e) => {
+      const activo = esActivo(m.activo ? e[m.activo] : 1);
+      if (estado === "activos" && !activo) return false;
+      if (estado === "inactivos" && activo) return false;
+      if (filtroArea && valor(e, m.area) !== filtroArea) return false;
+      if (!q) return true;
+      return [m.codigo, m.nombre, m.correo, m.puesto, m.departamento, m.area]
+        .some((c) => valor(e, c).toLowerCase().includes(q));
+    });
+  }, [empleados, busqueda, estado, filtroArea, m]);
+
+  const stats = useMemo(() => {
+    const activos = empleados.filter((e) => esActivo(m.activo ? e[m.activo] : 1));
+    const anios = activos.map((e) => aniosDesde(m.ingreso ? e[m.ingreso] : null)).filter((n): n is number => n !== null);
+    return {
+      total: empleados.length,
+      activos: activos.length,
+      inactivos: empleados.length - activos.length,
+      promedio: anios.length ? anios.reduce((a, b) => a + b, 0) / anios.length : null,
+    };
+  }, [empleados, m]);
+
+  const actual = empleados.find((e) => e.id_usuario === seleccionado) ?? filtrados[0] ?? null;
+  const ficha = empleados.find((e) => e.id_usuario === fichaId) ?? null;
+
+  if (ficha && meta) {
+    return (
+      <>
+        <Ficha
+          key={ficha.id_usuario}
+          meta={meta}
+          empleado={ficha}
+          empleados={empleados}
+          pais={pais}
+          onVolver={() => setFichaId(null)}
+          onGuardado={(nuevo) => {
+            setEmpleados((lista) => lista.map((e) => (e.id_usuario === nuevo.id_usuario ? nuevo : e)));
+            setAviso("Cambios guardados correctamente");
+          }}
+          onAviso={setAviso}
+        />
+        {aviso && <Aviso texto={aviso} onCerrar={cerrarAviso} />}
+      </>
+    );
+  }
+
+  const nombreDe = (e: Empleado | null) => valor(e, m.nombre) || `Empleado #${e?.id_usuario ?? ""}`;
+
+  return (
+    <div className="space-y-6 p-4 sm:p-6 lg:p-8">
+      {/* Encabezado */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-loto-azul to-loto-azul-oscuro p-6 text-white shadow-xl shadow-loto-azul/20 lg:p-8">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -bottom-24 right-48 h-56 w-56 rounded-full bg-loto-naranja/25 blur-3xl" />
+        <div className="relative flex flex-col gap-6 2xl:flex-row 2xl:items-center 2xl:justify-between">
+          <div>
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-bold uppercase tracking-[0.2em]">
+              <Users className="h-4 w-4" /> Consulta de empleados
+            </span>
+            <h1 className="mt-4 text-3xl font-extrabold lg:text-4xl">Colaboradores de {NOMBRE_PAIS[pais]}</h1>
+            <p className="mt-2 max-w-xl text-white/75">
+              Busca a cualquier colaborador, revisa su ficha, sus vacaciones y quién le aprueba en cada app.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Kpi icono={Users} titulo="Total" valor={stats.total} />
+            <Kpi icono={UserCheck} titulo="Activos" valor={stats.activos} />
+            <Kpi icono={UserX} titulo="Inactivos" valor={stats.inactivos} />
+            <Kpi icono={Award} titulo="Antigüedad" valor={stats.promedio === null ? "—" : stats.promedio.toFixed(1)} detalle="años promedio" />
+          </div>
+        </div>
+      </section>
+
+      {/* Filtros */}
+      <section className="flex flex-col gap-3 rounded-3xl border border-slate-100 bg-white p-3 shadow-sm lg:flex-row lg:items-center">
+        <label className="relative flex-1">
+          <span className="sr-only">Buscar colaborador</span>
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+          <input
+            value={busqueda}
+            onChange={(e) => { setBusqueda(e.target.value); setLimite(POR_PAGINA); }}
+            placeholder="Buscar por nombre, código, correo o puesto..."
+            className={`${CAMPO} pl-12`}
+          />
+        </label>
+        {m.area && (
+          <label className="lg:w-64">
+            <span className="sr-only">Filtrar por área</span>
+            <select value={filtroArea} onChange={(e) => { setFiltroArea(e.target.value); setLimite(POR_PAGINA); }} className={CAMPO}>
+              <option value="">Todas las áreas</option>
+              {areasLista.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+        )}
+        <div role="group" aria-label="Estado" className="flex shrink-0 rounded-2xl bg-slate-100 p-1">
+          {(["todos", "activos", "inactivos"] as Estado[]).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={estado === v}
+              onClick={() => { setEstado(v); setLimite(POR_PAGINA); }}
+              className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-bold capitalize transition ${estado === v ? "bg-white text-loto-azul shadow" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {error && <ErrorCaja texto={error} onReintentar={cargar} />}
+
+      {cargando ? (
+        <Cargando texto="Cargando colaboradores..." />
+      ) : !error && (
+        <div className="grid gap-6 xl:grid-cols-3">
+          {/* Lista */}
+          <section className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm xl:col-span-2">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h2 className="font-extrabold text-slate-800">Colaboradores</h2>
+              <span className="rounded-full bg-loto-azul/10 px-3 py-1 text-xs font-bold text-loto-azul">
+                {filtrados.length} {filtrados.length === 1 ? "resultado" : "resultados"}
+              </span>
+            </div>
+            {filtrados.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 py-16 text-center text-slate-500">
+                <Search className="h-10 w-10 text-slate-300" />
+                <p className="font-semibold">No hay colaboradores que coincidan con la búsqueda.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th scope="col" className="px-5 py-3">Código</th>
+                      <th scope="col" className="px-5 py-3">Colaborador</th>
+                      <th scope="col" className="hidden px-5 py-3 md:table-cell">Área / Departamento</th>
+                      <th scope="col" className="hidden px-5 py-3 lg:table-cell">Puesto</th>
+                      <th scope="col" className="px-5 py-3">Estado</th>
+                      <th scope="col" className="px-5 py-3"><span className="sr-only">Acciones</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filtrados.slice(0, limite).map((e) => {
+                      const nombre = nombreDe(e);
+                      const activo = esActivo(m.activo ? e[m.activo] : 1);
+                      const elegido = actual?.id_usuario === e.id_usuario;
+                      return (
+                        <tr
+                          key={e.id_usuario}
+                          onClick={() => setSeleccionado(e.id_usuario)}
+                          className={`cursor-pointer border-l-4 transition ${activo ? "border-l-emerald-400" : "border-l-red-400"} ${elegido ? "bg-loto-azul/5" : "hover:bg-slate-50"}`}
+                        >
+                          <td className="px-5 py-4 font-mono font-bold text-slate-500">{valor(e, m.codigo) || "—"}</td>
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-3">
+                              <Avatar nombre={nombre} tam="sm" />
+                              <div className="min-w-0">
+                                <p className="truncate font-bold text-slate-800">{nombre}</p>
+                                <p className="truncate text-xs text-slate-500">{valor(e, m.correo)}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="hidden px-5 py-4 md:table-cell">
+                            <p className="font-semibold text-slate-700">{valor(e, m.area) || "—"}</p>
+                            <p className="text-xs text-slate-500">{valor(e, m.departamento)}</p>
+                          </td>
+                          <td className="hidden max-w-[220px] px-5 py-4 text-slate-600 lg:table-cell">{valor(e, m.puesto) || "—"}</td>
+                          <td className="px-5 py-4"><EstadoBadge activo={activo} /></td>
+                          <td className="px-5 py-4 text-right">
+                            <button
+                              type="button"
+                              onClick={(ev) => { ev.stopPropagation(); setFichaId(e.id_usuario); }}
+                              className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja transition hover:bg-loto-naranja hover:text-white"
+                              aria-label={`Abrir ficha de ${nombre}`}
+                              title="Abrir ficha"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {filtrados.length > limite && (
+                  <div className="border-t border-slate-100 p-4 text-center">
+                    <button type="button" onClick={() => setLimite((l) => l + POR_PAGINA)} className="rounded-xl bg-slate-100 px-5 py-2.5 font-bold text-loto-azul hover:bg-slate-200">
+                      Ver más ({filtrados.length - limite} restantes)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Vista rápida */}
+          <aside className="xl:sticky xl:top-6 xl:self-start">
+            {actual ? (
+              <div className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
+                <div className="relative bg-gradient-to-br from-loto-naranja to-loto-naranja-oscuro p-6 text-white">
+                  <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/15" />
+                  <div className="relative flex items-center gap-4">
+                    <Avatar nombre={nombreDe(actual)} tam="lg" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold uppercase tracking-wider text-white/80">Código {valor(actual, m.codigo) || "—"}</p>
+                      <h3 className="text-xl font-extrabold leading-tight">{nombreDe(actual)}</h3>
+                      <p className="mt-1 text-sm text-white/85">{valor(actual, m.puesto) || "Sin puesto asignado"}</p>
+                    </div>
+                  </div>
+                </div>
+                <div className="grid gap-1 p-3">
+                  <Dato icono={Building2} titulo="Área" valor={valor(actual, m.area)} />
+                  <Dato icono={Briefcase} titulo="Departamento" valor={valor(actual, m.departamento)} />
+                  <Dato icono={UserRound} titulo="Jefe inmediato" valor={valor(actual, m.jefe)} />
+                  <Dato icono={Mail} titulo="Correo" valor={valor(actual, m.correo)} />
+                  <Dato icono={CalendarDays} titulo="Fecha de ingreso" valor={m.ingreso ? fechaCorta(actual[m.ingreso]) : ""} />
+                  <Dato icono={Hourglass} titulo="Antigüedad" valor={formatoAnios(aniosDesde(m.ingreso ? actual[m.ingreso] : null))} />
+                  <div className="flex items-center justify-between p-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Estado</span>
+                    <EstadoBadge activo={esActivo(m.activo ? actual[m.activo] : 1)} />
+                  </div>
+                </div>
+                <div className="border-t border-slate-100 p-4">
+                  <button type="button" onClick={() => setFichaId(actual.id_usuario)} className={`${BOTON_AZUL} w-full`}>
+                    Abrir ficha completa <ChevronRight className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-500">
+                Selecciona un colaborador para ver su resumen.
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {aviso && <Aviso texto={aviso} onCerrar={cerrarAviso} />}
+    </div>
+  );
+}
+
+/* ================= Ficha del empleado ================= */
+type PropsFicha = {
+  meta: Meta;
+  empleado: Empleado;
+  empleados: Empleado[];
+  pais: CodigoPais;
+  onVolver: () => void;
+  onGuardado: (e: Empleado) => void;
+  onAviso: (t: string) => void;
+};
+
+function Ficha({ meta, empleado, empleados, pais, onVolver, onGuardado, onAviso }: PropsFicha) {
+  const m = meta.mapa;
+  const [pestana, setPestana] = useState<Pestana>("info");
+  const nombre = valor(empleado, m.nombre) || `Empleado #${empleado.id_usuario}`;
+  const activo = esActivo(m.activo ? empleado[m.activo] : 1);
+
+  const PESTANAS: { valor: Pestana; etiqueta: string; icono: LucideIcon }[] = [
+    { valor: "info", etiqueta: "Información", icono: IdCard },
+    { valor: "vacaciones", etiqueta: "Vacaciones", icono: TreePalm },
+    { valor: "aprobadores", etiqueta: "Aprobadores", icono: ShieldCheck },
+    { valor: "historial", etiqueta: "Historial", icono: History },
+  ];
+
+  return (
+    <div className="space-y-6 p-4 sm:p-6 lg:p-8">
+      <button type="button" onClick={onVolver} className="inline-flex items-center gap-2 rounded-xl px-3 py-2 font-bold text-loto-azul transition hover:bg-loto-azul/10">
+        <ArrowLeft className="h-5 w-5" /> Volver a la lista
+      </button>
+
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-loto-azul to-loto-azul-oscuro p-6 text-white shadow-xl shadow-loto-azul/20 lg:p-8">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -bottom-24 right-48 h-56 w-56 rounded-full bg-loto-naranja/25 blur-3xl" />
+        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center">
+          <Avatar nombre={nombre} tam="lg" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-extrabold lg:text-3xl">{nombre}</h1>
+            <p className="mt-1 text-white/80">{valor(empleado, m.puesto) || "Sin puesto asignado"}</p>
+            <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold">
+              <span className="rounded-full bg-white/15 px-3 py-1">Código {valor(empleado, m.codigo) || "—"}</span>
+              {valor(empleado, m.area) && <span className="rounded-full bg-white/15 px-3 py-1">{valor(empleado, m.area)}</span>}
+              <span className="rounded-full bg-white/15 px-3 py-1">{NOMBRE_PAIS[pais]}</span>
+              <span className="rounded-full bg-white/15 px-3 py-1">{formatoAnios(aniosDesde(m.ingreso ? empleado[m.ingreso] : null))} en la empresa</span>
+            </div>
+          </div>
+          <span className={`self-start rounded-full px-4 py-1.5 text-sm font-bold sm:self-center ${activo ? "bg-emerald-400/20 text-emerald-100" : "bg-red-400/25 text-red-100"}`}>
+            {activo ? "● Activo" : "● Inactivo"}
+          </span>
+        </div>
+      </section>
+
+      <div role="tablist" aria-label="Secciones de la ficha" className="flex gap-1 overflow-x-auto rounded-2xl border border-slate-100 bg-white p-1 shadow-sm">
+        {PESTANAS.map(({ valor: v, etiqueta: et, icono: Icono }) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={pestana === v}
+            onClick={() => setPestana(v)}
+            className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-3 text-sm font-bold transition ${pestana === v ? "bg-loto-azul text-white shadow" : "text-slate-500 hover:bg-slate-50 hover:text-slate-700"}`}
+          >
+            <Icono className="h-4 w-4" /> {et}
+          </button>
+        ))}
+      </div>
+
+      <div className="animate-aparecer" key={pestana}>
+        {pestana === "info" && <InfoEmpleado key={JSON.stringify(empleado)} meta={meta} empleado={empleado} pais={pais} onGuardado={onGuardado} />}
+        {pestana === "vacaciones" && <Vacaciones id={empleado.id_usuario} pais={pais} onAviso={onAviso} />}
+        {pestana === "aprobadores" && <Aprobadores id={empleado.id_usuario} pais={pais} meta={meta} empleados={empleados} onAviso={onAviso} />}
+        {pestana === "historial" && <Historial id={empleado.id_usuario} pais={pais} />}
+      </div>
+    </div>
+  );
+}
+
+/* ================= Pestaña: Información ================= */
+function InfoEmpleado({ meta, empleado, pais, onGuardado }: { meta: Meta; empleado: Empleado; pais: CodigoPais; onGuardado: (e: Empleado) => void }) {
+  const codigo = CODIGO_PAIS[pais];
+  const m = meta.mapa;
+  const visibles = useMemo(() => meta.columnas.filter((c) => !OCULTOS.includes(c.name.toLowerCase())), [meta]);
+
+  const inicial = useMemo(() => {
+    const o: Record<string, string> = {};
+    for (const c of visibles) o[c.name] = aTextoCampo(c, empleado[c.name]);
+    return o;
+  }, [visibles, empleado]);
+
+  const [valores, setValores] = useState(inicial);
+  const [editando, setEditando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
+  const [areas, setAreas] = useState<Area[]>([]);
+  const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
+
+  useEffect(() => {
+    if (!m.area && !m.departamento) return;
+    Promise.all([
+      pedir<Area[]>(`${API_URL}/areas?pais=${codigo}`),
+      pedir<Departamento[]>(`${API_URL}/departamentos?pais=${codigo}`),
+    ]).then(([a, d]) => { setAreas(a); setDepartamentos(d); }).catch(() => undefined);
+  }, [codigo, m.area, m.departamento]);
+
+  const cambios = Object.keys(valores).filter((k) => valores[k] !== inicial[k]);
+
+  function cancelar() {
+    setValores(inicial);
+    setEditando(false);
+    setError("");
+  }
+
+  async function guardar(ev: FormEvent) {
+    ev.preventDefault();
+    if (m.nombre && !valores[m.nombre]?.trim()) return setError("El nombre completo es obligatorio.");
+    if (cambios.length === 0) return setEditando(false);
+    setGuardando(true);
+    setError("");
+    try {
+      const cuerpo: Record<string, string> = {};
+      for (const k of cambios) cuerpo[k] = valores[k];
+      const r = await pedir<{ empleado: Empleado }>(`${API_URL}/empleados/${empleado.id_usuario}`, {
+        method: "PUT",
+        body: JSON.stringify({ pais: codigo, usuario: USUARIO, cambios: cuerpo }),
+      });
+      setEditando(false);
+      onGuardado(r.empleado);
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  const poner = (col: string, v: string) => setValores((s) => ({ ...s, [col]: v }));
+
+  // Área / departamento: listas desde Estructura Organizacional
+  const colArea = visibles.find((c) => c.name === m.area);
+  const colDepto = visibles.find((c) => c.name === m.departamento);
+  const areaPorId = colArea && TIPOS_NUMERO.includes(colArea.type);
+  const deptoPorId = colDepto && TIPOS_NUMERO.includes(colDepto.type);
+  const areaElegida = areas.find((a) => (areaPorId ? String(a.id_area) : a.name) === valores[m.area ?? ""]);
+  const deptosDeArea = departamentos.filter((d) => !areaElegida || d.id_area === areaElegida.id_area);
+
+  function control(c: Columna) {
+    const v = valores[c.name] ?? "";
+    const k = c.name.toLowerCase();
+    const bloqueado = !editando || !c.editable;
+    const id = `campo-${c.name}`;
+
+    if (c.name === m.activo) {
+      const on = esActivo(v);
+      const encendido = "1";
+      const apagado = c.type === "bit" ? "0" : "2";
+      return (
+        <button
+          id={id}
+          type="button"
+          role="switch"
+          aria-checked={on}
+          disabled={bloqueado}
+          onClick={() => poner(c.name, on ? apagado : encendido)}
+          className={`flex h-12 w-full items-center gap-3 rounded-2xl px-4 font-bold transition ${on ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"} disabled:cursor-default`}
+        >
+          <span className={`relative h-6 w-11 rounded-full transition ${on ? "bg-emerald-500" : "bg-slate-300"}`}>
+            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${on ? "left-[22px]" : "left-0.5"}`} />
+          </span>
+          {on ? "Activo" : "Inactivo"}
+        </button>
+      );
+    }
+
+    if (c.name === m.area && areas.length > 0) {
+      const opciones = areas.map((a) => ({ v: areaPorId ? String(a.id_area) : a.name, t: a.name }));
+      return (
+        <select id={id} disabled={bloqueado} value={v} onChange={(e) => { poner(c.name, e.target.value); if (m.departamento) poner(m.departamento, ""); }} className={CAMPO}>
+          <option value="">Seleccionar...</option>
+          {v && !opciones.some((o) => o.v === v) && <option value={v}>{v}</option>}
+          {opciones.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}
+        </select>
+      );
+    }
+
+    if (c.name === m.departamento && departamentos.length > 0) {
+      const opciones = deptosDeArea.map((d) => ({ v: deptoPorId ? String(d.id_department) : d.name, t: d.name }));
+      return (
+        <select id={id} disabled={bloqueado} value={v} onChange={(e) => poner(c.name, e.target.value)} className={CAMPO}>
+          <option value="">Seleccionar...</option>
+          {v && !opciones.some((o) => o.v === v) && <option value={v}>{v}</option>}
+          {opciones.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}
+        </select>
+      );
+    }
+
+    if (OPCIONES[k]) {
+      return (
+        <select id={id} disabled={bloqueado} value={v} onChange={(e) => poner(c.name, e.target.value)} className={CAMPO}>
+          <option value="">Seleccionar...</option>
+          {v && !OPCIONES[k].includes(v) && <option value={v}>{v}</option>}
+          {OPCIONES[k].map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      );
+    }
+
+    if (c.type === "bit") {
+      const on = v === "1";
+      return (
+        <button
+          id={id}
+          type="button"
+          role="switch"
+          aria-checked={on}
+          disabled={bloqueado}
+          onClick={() => poner(c.name, on ? "0" : "1")}
+          className="flex h-12 w-full items-center gap-3 rounded-2xl bg-slate-100 px-4 font-bold text-slate-700 disabled:cursor-default disabled:bg-slate-50"
+        >
+          <span className={`relative h-6 w-11 rounded-full transition ${on ? "bg-loto-azul" : "bg-slate-300"}`}>
+            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${on ? "left-[22px]" : "left-0.5"}`} />
+          </span>
+          {on ? "Sí" : "No"}
+        </button>
+      );
+    }
+
+    if (TIPOS_FECHA.includes(c.type))
+      return <input id={id} type="date" disabled={bloqueado} value={v} onChange={(e) => poner(c.name, e.target.value)} className={CAMPO} />;
+
+    if (TIPOS_NUMERO.includes(c.type))
+      return <input id={id} type="number" step="any" disabled={bloqueado} value={v} onChange={(e) => poner(c.name, e.target.value)} className={CAMPO} />;
+
+    if (c.maxLength === -1 || (c.maxLength ?? 0) > 300)
+      return (
+        <textarea
+          id={id}
+          disabled={bloqueado}
+          value={v}
+          onChange={(e) => poner(c.name, e.target.value)}
+          rows={3}
+          className={`${CAMPO} h-auto min-h-[96px] py-3`}
+        />
+      );
+
+    return (
+      <input
+        id={id}
+        type={k.includes("email") || k.includes("correo") ? "email" : "text"}
+        disabled={bloqueado}
+        value={v}
+        maxLength={c.maxLength && c.maxLength > 0 ? c.maxLength : undefined}
+        onChange={(e) => poner(c.name, e.target.value)}
+        className={CAMPO}
+      />
+    );
+  }
+
+  const grupos = GRUPOS.map((g, i) => ({ ...g, columnas: visibles.filter((c) => grupoDe(c.name) === i) }));
+  grupos.push({ titulo: "Otros datos", icono: Sparkles, prueba: /$^/, columnas: visibles.filter((c) => grupoDe(c.name) === GRUPOS.length) });
+
+  return (
+    <form onSubmit={guardar} className="space-y-6">
+      <div className="flex flex-col gap-3 rounded-3xl border border-slate-100 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-slate-500">
+          {editando
+            ? cambios.length === 0 ? "Modo edición: cambia lo que necesites." : `${cambios.length} ${cambios.length === 1 ? "campo modificado" : "campos modificados"}`
+            : "Pulsa «Modificar» para editar la información del colaborador."}
+        </p>
+        <div className="flex gap-2">
+          {editando ? (
+            <>
+              <button type="button" onClick={cancelar} className="flex h-12 items-center gap-2 rounded-2xl bg-slate-100 px-5 font-bold text-slate-600 hover:bg-slate-200">
+                <X className="h-5 w-5" /> Cancelar
+              </button>
+              <button type="submit" disabled={guardando || cambios.length === 0} className={BOTON_PRIMARIO}>
+                {guardando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />} Guardar cambios
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setEditando(true)} className={BOTON_PRIMARIO}>
+              <Pencil className="h-5 w-5" /> Modificar
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && <ErrorCaja texto={error} />}
+
+      {grupos.filter((g) => g.columnas.length > 0).map(({ titulo, icono: Icono, columnas }) => (
+        <section key={titulo} className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm lg:p-6">
+          <h2 className="mb-5 flex items-center gap-3 text-lg font-extrabold text-slate-800">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja"><Icono className="h-5 w-5" /></span>
+            {titulo}
+          </h2>
+          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            {columnas.map((c) => (
+              <div key={c.name} className={c.maxLength === -1 || (c.maxLength ?? 0) > 300 ? "md:col-span-2 2xl:col-span-3" : ""}>
+                <label htmlFor={`campo-${c.name}`} className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-slate-600">
+                  {etiqueta(c.name, pais)}
+                  {valores[c.name] !== inicial[c.name] && <span className="h-2 w-2 rounded-full bg-loto-naranja" title="Modificado" />}
+                </label>
+                {control(c)}
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </form>
+  );
+}
+
+/* ================= Pestaña: Vacaciones ================= */
+function Vacaciones({ id, pais, onAviso }: { id: number; pais: CodigoPais; onAviso: (t: string) => void }) {
+  const codigo = CODIGO_PAIS[pais];
+  const [resumen, setResumen] = useState<Resumen | null>(null);
+  const [registros, setRegistros] = useState<RegistroVacacion[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+
+  const [fechaFutura, setFechaFutura] = useState(`${new Date().getFullYear()}-12-31`);
+  const [futuro, setFuturo] = useState<Resumen | null>(null);
+  const [calculando, setCalculando] = useState(false);
+
+  const [form, setForm] = useState({ fecha_inicio: hoyISO(), fecha_fin: hoyISO(), dias: "1", horas: "0", comentario: "" });
+  const [guardando, setGuardando] = useState(false);
+  const [errorForm, setErrorForm] = useState("");
+  const [borrar, setBorrar] = useState<number | null>(null);
+
+  const cargar = useCallback(async () => {
+    setError("");
+    try {
+      const r = await pedir<{ resumen: Resumen; registros: RegistroVacacion[] }>(`${API_URL}/empleados/${id}/vacaciones?pais=${codigo}`);
+      setResumen(r.resumen);
+      setRegistros(r.registros);
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setCargando(false);
+    }
+  }, [id, codigo]);
+
+  useEffect(() => { cargar(); }, [cargar]);
+
+  async function calcular() {
+    setCalculando(true);
+    try {
+      setFuturo(await pedir<Resumen>(`${API_URL}/empleados/${id}/saldo?pais=${codigo}&fecha=${fechaFutura}`));
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setCalculando(false);
+    }
+  }
+
+  function cambiarFechas(campo: "fecha_inicio" | "fecha_fin", v: string) {
+    setForm((f) => {
+      const n = { ...f, [campo]: v };
+      if (campo === "fecha_inicio" && n.fecha_fin < v) n.fecha_fin = v;
+      n.dias = String(diasHabiles(n.fecha_inicio, n.fecha_fin));
+      return n;
+    });
+  }
+
+  async function registrar(ev: FormEvent) {
+    ev.preventDefault();
+    setErrorForm("");
+    if (Number(form.dias) + Number(form.horas) <= 0) return setErrorForm("Indica los días u horas tomadas.");
+    setGuardando(true);
+    try {
+      await pedir(`${API_URL}/empleados/${id}/vacaciones`, {
+        method: "POST",
+        body: JSON.stringify({ ...form, dias: Number(form.dias), horas: Number(form.horas), pais: codigo, usuario: USUARIO }),
+      });
+      onAviso("Vacaciones registradas");
+      setForm({ fecha_inicio: hoyISO(), fecha_fin: hoyISO(), dias: "1", horas: "0", comentario: "" });
+      setFuturo(null);
+      await cargar();
+    } catch (e) {
+      setErrorForm(mensajeDe(e));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function eliminar(idv: number) {
+    try {
+      await pedir(`${API_URL}/empleados/vacaciones/${idv}?pais=${codigo}`, { method: "DELETE" });
+      onAviso("Registro eliminado");
+      setBorrar(null);
+      setFuturo(null);
+      await cargar();
+    } catch (e) {
+      setError(mensajeDe(e));
+    }
+  }
+
+  if (cargando) return <Cargando texto="Calculando vacaciones..." />;
+  if (error && !resumen) return <ErrorCaja texto={error} onReintentar={cargar} />;
+  if (!resumen) return null;
+
+  const usado = resumen.acumulado > 0 ? Math.min(100, ((resumen.acumulado - resumen.saldo) / resumen.acumulado) * 100) : 0;
+
+  return (
+    <div className="space-y-6">
+      {error && <ErrorCaja texto={error} />}
+      {!resumen.fecha_ingreso && (
+        <ErrorCaja texto="Este colaborador no tiene fecha de ingreso, por eso no se puede calcular su saldo. Agrégala en la pestaña Información." />
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi tono="verde" icono={TreePalm} titulo="Saldo disponible" valor={`${numero(resumen.saldo)} d`} detalle={`al ${fechaCorta(resumen.fecha_calculo)}`} />
+        <Kpi tono="azul" icono={CalendarDays} titulo="Días tomados" valor={numero(resumen.dias_tomados)} detalle="días registrados" />
+        <Kpi tono="azul" icono={Clock} titulo="Horas tomadas" valor={numero(resumen.horas_tomadas)} detalle={`${resumen.horas_por_dia} h = 1 día`} />
+        <Kpi tono="azul" icono={TrendingUp} titulo="Acumulado" valor={numero(resumen.acumulado)} detalle={`desde ${fechaCorta(resumen.fecha_ingreso)}`} />
+      </div>
+
+      <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
+        <div className="mb-2 flex justify-between text-sm font-semibold text-slate-600">
+          <span>Uso de vacaciones acumuladas</span>
+          <span>{usado.toFixed(0)} %</span>
+        </div>
+        <div className="h-3 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-full rounded-full bg-gradient-to-r from-loto-azul to-loto-naranja transition-all" style={{ width: `${usado}%` }} />
+        </div>
+        <p className="mt-3 text-xs text-slate-500">{resumen.regla}</p>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-5">
+        {/* Saldo a futuro */}
+        <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm xl:col-span-2 lg:p-6">
+          <h2 className="mb-1 flex items-center gap-3 text-lg font-extrabold text-slate-800">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja"><Calculator className="h-5 w-5" /></span>
+            Consulta de saldo a futuro
+          </h2>
+          <p className="mb-5 text-sm text-slate-500">¿Cuántos días tendrá disponibles en una fecha?</p>
+          <label htmlFor="fecha-futura" className="mb-1.5 block text-sm font-semibold text-slate-600">Fecha a calcular</label>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input id="fecha-futura" type="date" value={fechaFutura} min={hoyISO()} onChange={(e) => { setFechaFutura(e.target.value); setFuturo(null); }} className={CAMPO} />
+            <button type="button" onClick={calcular} disabled={!fechaFutura || calculando || !resumen.fecha_ingreso} className={`${BOTON_AZUL} shrink-0`}>
+              {calculando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Calculator className="h-5 w-5" />} Calcular
+            </button>
+          </div>
+          {futuro && (
+            <div className="animate-aparecer mt-5 rounded-2xl bg-gradient-to-br from-loto-azul to-loto-azul-oscuro p-5 text-white">
+              <p className="text-sm text-white/75">Al {fechaCorta(futuro.fecha_calculo)} tendrá</p>
+              <p className="mt-1 text-4xl font-extrabold">{numero(futuro.saldo)} <span className="text-lg font-bold">días</span></p>
+              <p className="mt-2 text-sm text-white/80">
+                +{numero(Math.max(0, futuro.saldo - resumen.saldo))} días más que hoy
+              </p>
+            </div>
+          )}
+        </section>
+
+        {/* Registrar */}
+        <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm xl:col-span-3 lg:p-6">
+          <h2 className="mb-5 flex items-center gap-3 text-lg font-extrabold text-slate-800">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja"><Plus className="h-5 w-5" /></span>
+            Registrar vacaciones tomadas
+          </h2>
+          <form onSubmit={registrar} className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="v-inicio" className="mb-1.5 block text-sm font-semibold text-slate-600">Desde</label>
+              <input id="v-inicio" type="date" required value={form.fecha_inicio} onChange={(e) => cambiarFechas("fecha_inicio", e.target.value)} className={CAMPO} />
+            </div>
+            <div>
+              <label htmlFor="v-fin" className="mb-1.5 block text-sm font-semibold text-slate-600">Hasta</label>
+              <input id="v-fin" type="date" required min={form.fecha_inicio} value={form.fecha_fin} onChange={(e) => cambiarFechas("fecha_fin", e.target.value)} className={CAMPO} />
+            </div>
+            <div>
+              <label htmlFor="v-dias" className="mb-1.5 block text-sm font-semibold text-slate-600">Días (hábiles)</label>
+              <input id="v-dias" type="number" min="0" step="0.5" value={form.dias} onChange={(e) => setForm((f) => ({ ...f, dias: e.target.value }))} className={CAMPO} />
+            </div>
+            <div>
+              <label htmlFor="v-horas" className="mb-1.5 block text-sm font-semibold text-slate-600">Horas</label>
+              <input id="v-horas" type="number" min="0" step="0.25" value={form.horas} onChange={(e) => setForm((f) => ({ ...f, horas: e.target.value }))} className={CAMPO} />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="v-comentario" className="mb-1.5 block text-sm font-semibold text-slate-600">Comentario (opcional)</label>
+              <input id="v-comentario" maxLength={500} value={form.comentario} onChange={(e) => setForm((f) => ({ ...f, comentario: e.target.value }))} placeholder="Ej. Vacaciones de fin de año" className={CAMPO} />
+            </div>
+            {errorForm && <p className="text-sm font-semibold text-red-600 sm:col-span-2">{errorForm}</p>}
+            <div className="sm:col-span-2">
+              <button type="submit" disabled={guardando} className={`${BOTON_PRIMARIO} w-full`}>
+                {guardando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />} Registrar
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      {/* Historial de vacaciones */}
+      <section className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
+        <div className="border-b border-slate-100 px-5 py-4">
+          <h2 className="font-extrabold text-slate-800">Vacaciones registradas</h2>
+        </div>
+        {registros.length === 0 ? (
+          <p className="py-12 text-center text-slate-500">Todavía no hay vacaciones registradas.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {registros.map((r) => (
+              <li key={r.id_vacacion} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600"><TreePalm className="h-5 w-5" /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-slate-800">
+                    {fechaCorta(r.fecha_inicio)}{r.fecha_fin && r.fecha_fin !== r.fecha_inicio ? ` → ${fechaCorta(r.fecha_fin)}` : ""}
+                  </p>
+                  <p className="text-sm text-slate-500">
+                    {Number(r.dias) > 0 && `${numero(Number(r.dias))} días`}{Number(r.dias) > 0 && Number(r.horas) > 0 && " · "}{Number(r.horas) > 0 && `${numero(Number(r.horas))} horas`}
+                    {r.comentario && ` · ${r.comentario}`}
+                  </p>
+                  <p className="text-xs text-slate-400">Registrado por {r.CreatedBy.split("@")[0]} el {fechaHora(r.Created)}</p>
+                </div>
+                {borrar === r.id_vacacion ? (
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => eliminar(r.id_vacacion)} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Eliminar</button>
+                    <button type="button" onClick={() => setBorrar(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-200">No</button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setBorrar(r.id_vacacion)} aria-label="Eliminar registro" className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-red-50 hover:text-red-600">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ================= Pestaña: Aprobadores ================= */
+function Aprobadores({ id, pais, meta, empleados, onAviso }: { id: number; pais: CodigoPais; meta: Meta; empleados: Empleado[]; onAviso: (t: string) => void }) {
+  const codigo = CODIGO_PAIS[pais];
+  const m = meta.mapa;
+  const [lista, setLista] = useState<Aprobador[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+  const [app, setApp] = useState("");
+  const [buscar, setBuscar] = useState("");
+  const [aprobador, setAprobador] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const [borrar, setBorrar] = useState<number | null>(null);
+
+  const cargar = useCallback(async () => {
+    setError("");
+    try {
+      setLista(await pedir<Aprobador[]>(`${API_URL}/empleados/${id}/aprobadores?pais=${codigo}`));
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setCargando(false);
+    }
+  }, [id, codigo]);
+
+  useEffect(() => { cargar(); }, [cargar]);
+
+  const candidatos = useMemo(() => {
+    const q = buscar.trim().toLowerCase();
+    return empleados
+      .filter((e) => e.id_usuario !== id && esActivo(m.activo ? e[m.activo] : 1))
+      .filter((e) => !q || valor(e, m.nombre).toLowerCase().includes(q) || valor(e, m.correo).toLowerCase().includes(q))
+      .slice(0, 200);
+  }, [empleados, buscar, id, m]);
+
+  async function agregar(ev: FormEvent) {
+    ev.preventDefault();
+    if (!app || !aprobador) return setError("Selecciona la app y el aprobador.");
+    setGuardando(true);
+    setError("");
+    try {
+      await pedir(`${API_URL}/empleados/${id}/aprobadores`, {
+        method: "POST",
+        body: JSON.stringify({ pais: codigo, usuario: USUARIO, app, id_aprobador: Number(aprobador) }),
+      });
+      onAviso("Aprobador agregado");
+      setAprobador("");
+      setBuscar("");
+      await cargar();
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function quitar(ida: number) {
+    try {
+      await pedir(`${API_URL}/empleados/aprobadores/${ida}?pais=${codigo}`, { method: "DELETE" });
+      onAviso("Aprobador quitado");
+      setBorrar(null);
+      await cargar();
+    } catch (e) {
+      setError(mensajeDe(e));
+    }
+  }
+
+  const porApp = APPS_APROBACION.concat(lista.map((a) => a.app).filter((a) => !APPS_APROBACION.includes(a)))
+    .map((nombreApp) => ({ app: nombreApp, items: lista.filter((a) => a.app === nombreApp) }));
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm lg:p-6">
+        <h2 className="mb-5 flex items-center gap-3 text-lg font-extrabold text-slate-800">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja"><ShieldCheck className="h-5 w-5" /></span>
+          Asignar aprobador
+        </h2>
+        <form onSubmit={agregar} className="grid gap-4 lg:grid-cols-[1fr_1fr_1.4fr_auto] lg:items-end">
+          <div>
+            <label htmlFor="a-app" className="mb-1.5 block text-sm font-semibold text-slate-600">App</label>
+            <select id="a-app" value={app} onChange={(e) => setApp(e.target.value)} className={CAMPO}>
+              <option value="">Seleccione la app...</option>
+              {APPS_APROBACION.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="a-buscar" className="mb-1.5 block text-sm font-semibold text-slate-600">Buscar aprobador</label>
+            <input id="a-buscar" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Nombre o correo..." className={CAMPO} />
+          </div>
+          <div>
+            <label htmlFor="a-aprobador" className="mb-1.5 block text-sm font-semibold text-slate-600">Aprobador</label>
+            <select id="a-aprobador" value={aprobador} onChange={(e) => setAprobador(e.target.value)} className={CAMPO}>
+              <option value="">Seleccione al aprobador... ({candidatos.length})</option>
+              {candidatos.map((e) => (
+                <option key={e.id_usuario} value={e.id_usuario}>{valor(e, m.nombre)}{valor(e, m.puesto) ? ` — ${valor(e, m.puesto)}` : ""}</option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" disabled={guardando} className={BOTON_PRIMARIO}>
+            {guardando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />} Agregar
+          </button>
+        </form>
+        {error && <div className="mt-4"><ErrorCaja texto={error} /></div>}
+      </section>
+
+      {cargando ? (
+        <Cargando texto="Cargando aprobadores..." />
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          {porApp.map(({ app: nombreApp, items }) => (
+            <section key={nombreApp} className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="font-extrabold text-slate-800">{nombreApp}</h3>
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${items.length ? "bg-loto-azul/10 text-loto-azul" : "bg-amber-50 text-amber-700"}`}>
+                  {items.length ? `${items.length} aprobador${items.length > 1 ? "es" : ""}` : "Sin asignar"}
+                </span>
+              </div>
+              {items.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">Nadie aprueba esta app todavía.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {items.map((a) => (
+                    <li key={a.id_registro} className="flex items-center gap-3 rounded-2xl bg-slate-50 p-3">
+                      <Avatar nombre={a.aprobador ?? "?"} tam="sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-bold text-slate-800">{a.aprobador ?? `Usuario #${a.id_aprobador}`}</p>
+                        <p className="truncate text-xs text-slate-500">{a.correo}</p>
+                      </div>
+                      {borrar === a.id_registro ? (
+                        <div className="flex gap-1">
+                          <button type="button" onClick={() => quitar(a.id_registro)} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white">Quitar</button>
+                          <button type="button" onClick={() => setBorrar(null)} className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-slate-600">No</button>
+                        </div>
+                      ) : (
+                        <button type="button" onClick={() => setBorrar(a.id_registro)} aria-label="Quitar aprobador" className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ================= Pestaña: Historial ================= */
+function Historial({ id, pais }: { id: number; pais: CodigoPais }) {
+  const codigo = CODIGO_PAIS[pais];
+  const [lista, setLista] = useState<Cambio[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+
+  const cargar = useCallback(async () => {
+    setError("");
+    try {
+      setLista(await pedir<Cambio[]>(`${API_URL}/empleados/${id}/historial?pais=${codigo}`));
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setCargando(false);
+    }
+  }, [id, codigo]);
+
+  useEffect(() => { cargar(); }, [cargar]);
+
+  if (cargando) return <Cargando texto="Cargando historial..." />;
+  if (error) return <ErrorCaja texto={error} onReintentar={cargar} />;
+
+  return (
+    <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm lg:p-6">
+      <h2 className="mb-6 flex items-center gap-3 text-lg font-extrabold text-slate-800">
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja"><History className="h-5 w-5" /></span>
+        Historial de cambios
+      </h2>
+      {lista.length === 0 ? (
+        <p className="py-8 text-center text-slate-500">Todavía no se ha modificado nada de este colaborador desde la nueva app.</p>
+      ) : (
+        <ol className="relative space-y-5 border-l-2 border-slate-100 pl-6">
+          {lista.map((c) => (
+            <li key={c.id_historial} className="relative">
+              <span className="absolute -left-[33px] top-1 h-4 w-4 rounded-full border-4 border-white bg-loto-naranja shadow" />
+              <p className="font-bold text-slate-800">{etiqueta(c.campo, pais)}</p>
+              <p className="mt-1 text-sm">
+                <span className="rounded-md bg-red-50 px-2 py-0.5 text-red-600 line-through">{c.valor_anterior || "vacío"}</span>
+                <span className="mx-2 text-slate-400">→</span>
+                <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">{c.valor_nuevo || "vacío"}</span>
+              </p>
+              <p className="mt-1 text-xs text-slate-400">{c.CreatedBy.split("@")[0]} · {fechaHora(c.Created)}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

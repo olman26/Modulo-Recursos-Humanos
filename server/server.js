@@ -4,6 +4,7 @@ import cors from "cors";
 import { getPool } from "./db.js";
 import usuariosRoutes from "./routes/usuarios.routes.js";
 import estructuraRoutes from "./routes/estructura.routes.js";
+import empleadosRoutes from "./routes/empleados.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 3002;
@@ -11,7 +12,6 @@ const PORT = process.env.PORT || 3002;
 app.use(cors());
 app.use(express.json());
 
-// Prueba de conexión: http://localhost:3002/api/salud
 app.get("/api/salud", async (_req, res) => {
   try {
     const pool = await getPool();
@@ -22,11 +22,10 @@ app.get("/api/salud", async (_req, res) => {
   }
 });
 
-// Rutas
-app.use("/api/usuarios", usuariosRoutes);   // Nuevo Ingreso
-app.use("/api", estructuraRoutes);          // Áreas y Departamentos
+app.use("/api/usuarios", usuariosRoutes);    // Nuevo Ingreso
+app.use("/api/empleados", empleadosRoutes);  // Consulta de Empleados
+app.use("/api", estructuraRoutes);           // Áreas y Departamentos
 
-// Cualquier otra ruta
 app.use((_req, res) => {
   res.status(404).json({ error: "Ruta no encontrada" });
 });
