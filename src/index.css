@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+@theme {
+  --color-loto-azul: #3561b1;
+  --color-loto-azul-oscuro: #1e3f80;
+  --color-loto-azul-claro: #e8eef9;
+  --color-loto-naranja: #f28c38;
+  --color-loto-naranja-oscuro: #d9701c;
+  --color-loto-naranja-claro: #fef1e6;
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+
+  --animate-aparecer: aparecer 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-flotar: flotar 5s ease-in-out infinite;
+  --animate-girar: girar 14s linear infinite;
+  --animate-girar-reversa: girar 20s linear infinite reverse;
+  --animate-latido: latido 3s ease-in-out infinite;
+  --animate-brillo-texto: brillo-texto 4s linear infinite;
+  --animate-particula: particula 9s ease-in-out infinite;
+
+  @keyframes aparecer {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes flotar {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-10px); }
+  }
+  @keyframes girar {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes latido {
+    0%, 100% { transform: scale(1); opacity: 0.55; }
+    50%      { transform: scale(1.12); opacity: 0.9; }
+  }
+  @keyframes brillo-texto {
+    to { background-position: 200% center; }
+  }
+  @keyframes particula {
+    0%, 100% { transform: translate(0, 0); opacity: 0.35; }
+    50%      { transform: translate(12px, -28px); opacity: 0.8; }
+  }
+}
+
+body {
+  @apply bg-slate-50 text-slate-800 antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+html,
+body,
+#root {
+  overflow-x: hidden;
+}
