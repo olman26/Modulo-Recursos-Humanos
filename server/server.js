@@ -1,8 +1,9 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import path from "path";
-import { fileURLToPath } from "url";
+import path from "node:path";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { getPool } from "./db.js";
 import usuariosRoutes from "./routes/usuarios.routes.js";
 import estructuraRoutes from "./routes/estructura.routes.js";
@@ -10,11 +11,13 @@ import empleadosRoutes from "./routes/empleados.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 3002;
-const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const aqui = path.dirname(fileURLToPath(import.meta.url));
+const DIST = path.join(aqui, "..", "dist"); // pantallas compiladas (npm.cmd run build)
 
 app.use(cors());
 app.use(express.json());
 
+// Prueba de conexión: /api/salud
 app.get("/api/salud", async (_req, res) => {
   try {
     const pool = await getPool();
@@ -25,16 +28,33 @@ app.get("/api/salud", async (_req, res) => {
   }
 });
 
-app.use("/api/usuarios", usuariosRoutes);
-app.use("/api/empleados", empleadosRoutes);
-app.use("/api", estructuraRoutes);
+// Rutas de la API
+app.use("/api/usuarios", usuariosRoutes);    // Nuevo Ingreso
+app.use("/api/empleados", empleadosRoutes);  // Consulta de Empleados
+app.use("/api", estructuraRoutes);           // Áreas y Departamentos
 
+// Ruta de API que no existe
 app.use("/api", (_req, res) => res.status(404).json({ error: "Ruta no encontrada" }));
 
-// La página (React ya compilado)
-app.use(express.static(DIST));
-app.use((_req, res) => res.sendFile(path.join(DIST, "index.html")));
+// Pantallas de React (en Azure). Cualquier otra ruta devuelve index.html
+if (existsSync(DIST)) {
+  app.use(express.static(DIST));
+  app.use((_req, res) => res.sendFile(path.join(DIST, "index.html")));
+} else {
+  app.use((_req, res) => res.status(404).send("Falta la carpeta dist. Ejecute: npm.cmd run build"));
+}
 
-app.listen(PORT, () => {
+const servidor = app.listen(PORT, () => {
   console.log(`✅ API de Recursos Humanos corriendo en http://localhost:${PORT}`);
+  console.log(existsSync(DIST) ? "   Pantallas servidas desde /dist" : "   (sin carpeta dist: use npm.cmd run dev para las pantallas)");
+});
+
+servidor.on("error", (err) => {
+  if (err.code === "EADDRINUSE") {
+    console.error(`❌ El puerto ${PORT} ya está ocupado por otro servidor viejo.`);
+    console.error(`   Ejecute:  netstat -ano | findstr :${PORT}   y luego   taskkill /PID <número> /F`);
+  } else {
+    console.error("❌ No se pudo iniciar el servidor:", err.message);
+  }
+  process.exit(1);
 });

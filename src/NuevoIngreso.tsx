@@ -11,7 +11,8 @@ import { PAISES, usePais } from "./PaisContext";
 import type { PaisCode } from "./PaisContext";
 import Bandera from "./Bandera";
 
-const API_URL = "http://localhost:3002/api/usuarios";
+// En tu PC usa el puerto 3002; en Azure usa el mismo sitio
+const API_URL = import.meta.env.DEV ? "http://localhost:3002/api/usuarios" : "/api/usuarios";
 const CREADO_POR = "omartinez@loto.hn";
 
 // Lo que se guarda en la columna "pais"
@@ -28,10 +29,7 @@ const OFICINAS: Record<PaisCode, string[]> = {
   HN: ["Oficina TGU", "Oficina SPS", "Lotocentro La Ceiba", "Kiosco Mega Plaza SPS"],
   SV: ["Oficina San Salvador", "Oficina Santa Ana"],
   NI: ["Oficina Managua", "Oficina León"],
-  LV: ["Oficina Tegucigalpa", "Oficina San Pedro Sula"],
-  
-
-
+  LV: ["Oficina TGU", "Oficina SPS"],
 };
 
 const BANCOS: Record<PaisCode, string[]> = {

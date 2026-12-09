@@ -11,6 +11,8 @@ import {
   ChevronRight,
   CircleAlert,
   Clock,
+  Download,
+  FileSpreadsheet,
   History,
   Hourglass,
   IdCard,
@@ -35,7 +37,8 @@ import type { LucideIcon } from "lucide-react";
 import { usePais } from "./PaisContext";
 
 /* ================= Configuración ================= */
-const API_URL = "http://localhost:3002/api";
+// En tu PC usa el puerto 3002; en Azure usa el mismo sitio
+const API_URL = import.meta.env.DEV ? "http://localhost:3002/api" : "/api";
 const USUARIO = "omartinez@loto.hn";
 
 const CODIGO_PAIS = { HN: "HN", SV: "SV", NI: "NIC", LV: "LV" } as const;
@@ -81,6 +84,11 @@ type RegistroVacacion = {
 };
 type Aprobador = { id_registro: number; pais: string; id_app: number; app: string; orden: number; id_aprobador: number | null; aprobador: string | null; correo: string | null; CreatedBy: string };
 type AppAprob = { id_app: number; nombre: string; nombre_es: string };
+type Solicitud = {
+  id_solicitud: number; tipo: string | null; motivo: string | null; unidad: string | null; cantidad: number | null;
+  estado: string | null; resolucion: string | null; fecha_solicitud: string | null; desde: string | null; hasta: string | null;
+  dias_detalle: number | null; aprobador: string | null; comentario: string | null;
+};
 type Cambio = { id_historial: number; campo: string; valor_anterior: string | null; valor_nuevo: string | null; Created: string; CreatedBy: string };
 type Pestana = "info" | "vacaciones" | "aprobadores" | "historial";
 type Estado = "todos" | "activos" | "inactivos";
@@ -100,6 +108,37 @@ async function pedir<T = unknown>(url: string, opciones: RequestInit = {}): Prom
 }
 
 const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : "Ocurrió un error inesperado.");
+
+// Descarga un Excel generado por el servidor
+async function descargarExcel(url: string, nombreDefecto: string) {
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new Error("No hay conexión con el servidor. Revisa que esté corriendo «npm.cmd run server».");
+  }
+  if (!res.ok) {
+    const cuerpo = await res.json().catch(() => null);
+    throw new Error(cuerpo?.mensaje ?? `No se pudo descargar el archivo (${res.status}).`);
+  }
+  const blob = await res.blob();
+  const nombre = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? nombreDefecto;
+  const enlace = document.createElement("a");
+  enlace.href = URL.createObjectURL(blob);
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(enlace.href), 2000);
+}
+
+const ESTADOS_SOLICITUD = ["En Proceso", "Completada", "Denegada", "Cancelado"] as const;
+const COLOR_ESTADO: Record<string, string> = {
+  "En Proceso": "bg-amber-50 text-amber-700 ring-amber-200",
+  Completada: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Denegada: "bg-red-50 text-red-600 ring-red-200",
+  Cancelado: "bg-slate-100 text-slate-500 ring-slate-200",
+};
 const txt = (v: unknown) => (v === null || v === undefined ? "" : String(v).trim());
 const valor = (e: Empleado | null, col?: string) => (e && col ? txt(e[col]) : "");
 
@@ -324,6 +363,7 @@ export default function ConsultaEmpleados() {
   const [seleccionado, setSeleccionado] = useState<number | null>(null);
   const [fichaId, setFichaId] = useState<number | null>(null);
   const [aviso, setAviso] = useState("");
+  const [verExportar, setVerExportar] = useState(false);
   const cerrarAviso = useCallback(() => setAviso(""), []);
 
   const cargar = useCallback(async () => {
@@ -484,10 +524,23 @@ export default function ConsultaEmpleados() {
                 <span className="h-5 w-1.5 rounded-full bg-gradient-to-b from-loto-azul to-loto-naranja" />
                 <h2 className="font-extrabold text-slate-800">Colaboradores</h2>
               </div>
-              <span className="rounded-full bg-loto-azul/10 px-3 py-1 text-xs font-bold text-loto-azul">
-                {filtrados.length} {filtrados.length === 1 ? "resultado" : "resultados"}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-loto-azul/10 px-3 py-1 text-xs font-bold text-loto-azul">
+                  {filtrados.length} {filtrados.length === 1 ? "resultado" : "resultados"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVerExportar((v) => !v)}
+                  aria-expanded={verExportar}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${verExportar ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/30" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> Exportar
+                </button>
+              </div>
             </div>
+            {verExportar && (
+              <CentroExportacion codigo={codigo} pais={pais} areas={areasLista} areaInicial={filtroArea} onAviso={setAviso} />
+            )}
             {filtrados.length === 0 ? (
               <div className="flex flex-col items-center gap-3 py-16 text-center text-slate-500">
                 <Search className="h-10 w-10 text-slate-300" />
@@ -626,6 +679,80 @@ export default function ConsultaEmpleados() {
       )}
 
       {aviso && <Aviso texto={aviso} onCerrar={cerrarAviso} />}
+    </div>
+  );
+}
+
+/* ================= Centro de exportación a Excel ================= */
+function CentroExportacion({ codigo, pais, areas, areaInicial, onAviso }: { codigo: string; pais: CodigoPais; areas: string[]; areaInicial: string; onAviso: (t: string) => void }) {
+  const [estado, setEstado] = useState("");
+  const [area, setArea] = useState(areaInicial);
+  const [ocupado, setOcupado] = useState<"" | "sol" | "bal">("");
+  const [error, setError] = useState("");
+
+  async function bajar(tipo: "sol" | "bal") {
+    setOcupado(tipo);
+    setError("");
+    try {
+      if (tipo === "sol") {
+        await descargarExcel(`${API_URL}/empleados/exportar/solicitudes?pais=${codigo}${estado ? `&estado=${encodeURIComponent(estado)}` : ""}`, "Solicitudes.xlsx");
+      } else {
+        await descargarExcel(`${API_URL}/empleados/exportar/balance?pais=${codigo}${area ? `&area=${encodeURIComponent(area)}` : ""}`, "Balance.xlsx");
+      }
+      onAviso("Excel descargado");
+    } catch (e) {
+      setError(mensajeDe(e));
+    } finally {
+      setOcupado("");
+    }
+  }
+
+  return (
+    <div className="animate-aparecer border-b border-slate-100 bg-gradient-to-br from-emerald-50/70 via-white to-loto-azul/5 p-4">
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
+          <p className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-600 text-white"><FileSpreadsheet className="h-4 w-4" /></span>
+            Solicitudes de vacaciones · {NOMBRE_PAIS[pais]}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Todas las solicitudes con un resumen del total por colaborador.</p>
+          <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Estado de las solicitudes">
+            {["", ...ESTADOS_SOLICITUD].map((e) => (
+              <button
+                key={e || "todas"}
+                type="button"
+                aria-pressed={estado === e}
+                onClick={() => setEstado(e)}
+                className={`rounded-full px-3 py-1 text-xs font-bold transition ${estado === e ? "bg-loto-azul text-white shadow" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+              >
+                {e || "General"}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => bajar("sol")} disabled={!!ocupado} className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white shadow-md shadow-emerald-600/25 transition hover:bg-emerald-700 disabled:opacity-60">
+            {ocupado === "sol" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Descargar {estado ? `"${estado}"` : "general"}
+          </button>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
+          <p className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-loto-azul text-white"><TreePalm className="h-4 w-4" /></span>
+            Balance de vacaciones por área
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Saldo de todos los colaboradores <b>activos</b> del área.</p>
+          <label className="mt-3 block">
+            <span className="sr-only">Área</span>
+            <select value={area} onChange={(e) => setArea(e.target.value)} className="h-10 w-full rounded-xl border-2 border-transparent bg-slate-100 px-3 text-sm text-slate-800 outline-none focus:border-loto-azul focus:bg-white">
+              <option value="">Todas las áreas</option>
+              {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => bajar("bal")} disabled={!!ocupado} className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-loto-azul text-sm font-bold text-white shadow-md shadow-loto-azul/25 transition hover:bg-loto-azul-oscuro disabled:opacity-60">
+            {ocupado === "bal" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Descargar balance {area ? `· ${area}` : ""}
+          </button>
+        </div>
+      </div>
+      {error && <div className="mt-3"><ErrorCaja texto={error} /></div>}
     </div>
   );
 }
@@ -1002,6 +1129,11 @@ function Vacaciones({ id, pais }: { id: number; pais: CodigoPais }) {
   const [futuro, setFuturo] = useState<Resumen | null>(null);
   const [calculando, setCalculando] = useState(false);
 
+  const [solicitudes, setSolicitudes] = useState<Solicitud[] | null>(null);
+  const [errorSol, setErrorSol] = useState("");
+  const [filtroSol, setFiltroSol] = useState("");
+  const [exportando, setExportando] = useState(false);
+
   const cargar = useCallback(async () => {
     setError("");
     try {
@@ -1015,6 +1147,26 @@ function Vacaciones({ id, pais }: { id: number; pais: CodigoPais }) {
   }, [id, codigo]);
 
   useEffect(() => { cargar(); }, [cargar]);
+
+  useEffect(() => {
+    setSolicitudes(null);
+    setErrorSol("");
+    pedir<Solicitud[]>(`${API_URL}/empleados/${id}/solicitudes`)
+      .then(setSolicitudes)
+      .catch((e) => { setErrorSol(mensajeDe(e)); setSolicitudes([]); });
+  }, [id]);
+
+  async function exportarSolicitudes() {
+    setExportando(true);
+    setErrorSol("");
+    try {
+      await descargarExcel(`${API_URL}/empleados/${id}/solicitudes/exportar`, "Solicitudes.xlsx");
+    } catch (e) {
+      setErrorSol(mensajeDe(e));
+    } finally {
+      setExportando(false);
+    }
+  }
 
   async function calcular(fecha = fechaFutura) {
     if (!fecha) return;
@@ -1182,6 +1334,78 @@ function Vacaciones({ id, pais }: { id: number; pais: CodigoPais }) {
           <p className="mt-4 rounded-2xl bg-loto-azul/5 p-3 text-xs leading-relaxed text-slate-500">{resumen.regla}</p>
         </section>
       </div>
+
+      {/* ===== Solicitudes del colaborador ===== */}
+      <section className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center">
+          <div className="flex items-center gap-2">
+            <span className="h-5 w-1.5 rounded-full bg-gradient-to-b from-loto-azul to-loto-naranja" />
+            <h2 className="font-extrabold text-slate-800">Solicitudes del colaborador</h2>
+            {solicitudes && <span className="rounded-full bg-loto-azul/10 px-2.5 py-0.5 text-xs font-bold text-loto-azul">{solicitudes.length}</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 lg:ml-auto">
+            {["", ...ESTADOS_SOLICITUD].map((e) => (
+              <button
+                key={e || "todas"}
+                type="button"
+                aria-pressed={filtroSol === e}
+                onClick={() => setFiltroSol(e)}
+                className={`rounded-full px-3 py-1 text-xs font-bold transition ${filtroSol === e ? "bg-loto-azul text-white shadow" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+              >
+                {e || "Todas"}{solicitudes ? ` (${solicitudes.filter((x) => !e || x.estado === e).length})` : ""}
+              </button>
+            ))}
+            <button type="button" onClick={exportarSolicitudes} disabled={exportando || !solicitudes?.length} className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-emerald-600/25 transition hover:bg-emerald-700 disabled:opacity-50">
+              {exportando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />} Exportar Excel
+            </button>
+          </div>
+        </div>
+        {errorSol && <div className="p-4"><ErrorCaja texto={errorSol} /></div>}
+        {solicitudes === null ? (
+          <Cargando texto="Cargando solicitudes..." />
+        ) : solicitudes.length === 0 ? (
+          !errorSol && <p className="py-10 text-center text-sm text-slate-500">Este colaborador no tiene solicitudes.</p>
+        ) : (
+          <div className="max-h-[480px] overflow-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] uppercase tracking-wider text-slate-500 backdrop-blur">
+                <tr>
+                  <th scope="col" className="px-5 py-2.5">Fechas</th>
+                  <th scope="col" className="px-3 py-2.5">Tipo · Motivo</th>
+                  <th scope="col" className="px-3 py-2.5 text-right">Cantidad</th>
+                  <th scope="col" className="px-3 py-2.5">Estado</th>
+                  <th scope="col" className="hidden px-3 py-2.5 lg:table-cell">Aprobador</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {solicitudes.filter((x) => !filtroSol || x.estado === filtroSol).map((x) => (
+                  <tr key={x.id_solicitud} className="transition hover:bg-slate-50">
+                    <td className="px-5 py-2.5">
+                      <p className="font-bold text-slate-800">
+                        {x.desde ? fechaCorta(x.desde) : fechaCorta(x.fecha_solicitud)}
+                        {x.hasta && x.hasta !== x.desde ? ` → ${fechaCorta(x.hasta)}` : ""}
+                      </p>
+                      <p className="text-xs text-slate-400">Solicitada el {fechaCorta(x.fecha_solicitud)}</p>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <p className="font-semibold text-slate-700">{x.tipo ?? "—"}</p>
+                      <p className="max-w-[260px] truncate text-xs text-slate-500" title={x.comentario ?? ""}>{x.motivo ?? ""}{x.comentario ? ` · ${x.comentario}` : ""}</p>
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <span className="font-mono font-extrabold text-slate-800">{x.cantidad === null ? "—" : numero(Number(x.cantidad))}</span>
+                      <span className="ml-1 text-xs text-slate-500">{String(x.unidad ?? "").toLowerCase().startsWith("hora") ? "h" : "d"}</span>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ${COLOR_ESTADO[x.estado ?? ""] ?? "bg-slate-100 text-slate-500 ring-slate-200"}`}>{x.estado ?? "—"}</span>
+                    </td>
+                    <td className="hidden px-3 py-2.5 text-xs text-slate-600 lg:table-cell">{x.aprobador ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
     </div>
   );
