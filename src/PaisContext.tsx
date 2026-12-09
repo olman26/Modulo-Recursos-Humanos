@@ -1,12 +1,13 @@
 import { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
 
-export type PaisCode = "HN" | "SV" | "NI";
+export type PaisCode = "HN" | "SV" | "NI" | "LV";
 
 export const PAISES: Record<PaisCode, { nombre: string; bandera: string }> = {
   HN: { nombre: "Honduras", bandera: "🇭🇳" },
   SV: { nombre: "El Salvador", bandera: "🇸🇻" },
   NI: { nombre: "Nicaragua", bandera: "🇳🇮" },
+  LV: { nombre: "Loveo", bandera: "" },
 };
 
 interface PaisContextType {

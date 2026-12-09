@@ -15,24 +15,30 @@ const API_URL = "http://localhost:3002/api/usuarios";
 const CREADO_POR = "omartinez@loto.hn";
 
 // Lo que se guarda en la columna "pais"
-const CODIGO_PAIS: Record<PaisCode, string> = { HN: "HN", SV: "SV", NI: "NIC" };
+const CODIGO_PAIS: Record<PaisCode, string> = { HN: "HN", SV: "SV", NI: "NIC", LV: "LV" };
 
 const DOCUMENTOS: Record<PaisCode, { id: string; fiscal: string; social: string }> = {
   HN: { id: "DNI", fiscal: "RTN", social: "IHSS" },
   SV: { id: "DUI", fiscal: "NIT", social: "ISSS" },
   NI: { id: "Cédula", fiscal: "RUC", social: "INSS" },
+  LV: { id: "DNI", fiscal: "RTN", social: "IHSS" },
 };
 
 const OFICINAS: Record<PaisCode, string[]> = {
   HN: ["Oficina TGU", "Oficina SPS", "Lotocentro La Ceiba", "Kiosco Mega Plaza SPS"],
   SV: ["Oficina San Salvador", "Oficina Santa Ana"],
   NI: ["Oficina Managua", "Oficina León"],
+  LV: ["Oficina Tegucigalpa", "Oficina San Pedro Sula"],
+  
+
+
 };
 
 const BANCOS: Record<PaisCode, string[]> = {
   HN: ["FICOHSA", "BAC Credomatic", "Banco Atlántida", "Banpaís", "Banco Occidente"],
   SV: ["Banco Agrícola", "Banco Cuscatlán", "BAC Credomatic", "Davivienda"],
   NI: ["BANPRO", "LAFISE Bancentro", "BAC Credomatic", "Ficohsa Nicaragua"],
+  LV: ["FICOHSA", "BAC Credomatic", "Banco Atlántida", "Banpaís", "Banco Occidente"],
 };
 
 const TIPOS_CONTRATO = ["Contrato indefinido", "Contrato temporal", "Por obra", "Servicios profesionales"];

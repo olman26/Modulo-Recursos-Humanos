@@ -5,7 +5,7 @@ const router = Router();
 
 
 
-const PAISES_VALIDOS = ["HN", "SV", "NIC"];
+const PAISES_VALIDOS = ["HN", "SV", "NIC", "LV"];
 const MAX = 150;
 
 const texto = (v) => (typeof v === "string" ? v.trim() : "");

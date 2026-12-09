@@ -15,11 +15,9 @@ export default function App() {
           <Route path="/" element={<Inicio />} />
           <Route element={<Layout />}>
             <Route path="/nuevo-ingreso" element={<NuevoIngreso />} />
-            <Route path="/empleados" element={<EnConstruccion titulo="Consulta de Empleados" />} />
+            <Route path="/empleados" element={<ConsultaEmpleados />} />
             <Route path="/horas-extra" element={<EnConstruccion titulo="Reporte Horas Extra" />} />
             <Route path="/estructura" element={<EstructuraOrganizacional />} />
-            <Route path="/estructura" element={<ConsultaEmpleados />} />
-
             <Route path="*" element={<EnConstruccion titulo="Página no encontrada" />} />
           </Route>
         </Routes>

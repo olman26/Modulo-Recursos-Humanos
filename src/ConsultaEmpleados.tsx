@@ -38,13 +38,25 @@ import { usePais } from "./PaisContext";
 const API_URL = "http://localhost:3002/api";
 const USUARIO = "omartinez@loto.hn";
 
-const CODIGO_PAIS = { HN: "HN", SV: "SV", NI: "NIC" } as const;
-const NOMBRE_PAIS = { HN: "Honduras", SV: "El Salvador", NI: "Nicaragua" } as const;
-const DOC_FISCAL = { HN: "RTN", SV: "NIT", NI: "RUC" } as const;
-const SEGURO_SOCIAL = { HN: "IHSS", SV: "ISSS", NI: "INSS" } as const;
+const CODIGO_PAIS = { HN: "HN", SV: "SV", NI: "NIC", LV: "LV" } as const;
+const NOMBRE_PAIS = { HN: "Honduras", SV: "El Salvador", NI: "Nicaragua", LV: "Loveo" } as const;
+const DOC_FISCAL = { HN: "RTN", SV: "NIT", NI: "RUC", LV: "RTN" } as const;
+const SEGURO_SOCIAL = { HN: "IHSS", SV: "ISSS", NI: "INSS", LV: "IHSS" } as const;
 
-const APPS_APROBACION = ["Vacaciones", "Horas Extra", "Caja Chica", "Permisos", "Viáticos"];
-const POR_PAGINA = 40;
+// Apps con aprobación (se cargan de [user].apps_aprobacion; esta lista es solo respaldo)
+const APP_CATALOGO: Record<number, string> = {
+  6: "Evaluación", 1: "Vacaciones", 4: "Liquidaciones", 2: "Horas Extra", 9: "Reembolso Efectivo",
+  5: "Reembolso KM/GPS", 7: "Requisiciones", 8: "Solicitud Embajadoras", 10: "Tarjeta de Flota",
+};
+const APPS_POR_PAIS: Record<"HN" | "SV" | "NI" | "LV", number[]> = {
+  HN: [6, 1, 4, 2, 5, 7, 8],
+  LV: [6, 1, 4, 2, 5, 7, 8],
+  NI: [6, 1, 4, 2, 9, 5, 7, 8, 10],
+  SV: [6, 1, 4, 2, 5, 7],
+};
+const appsDefecto = (p: "HN" | "SV" | "NI" | "LV"): AppAprob[] =>
+  APPS_POR_PAIS[p].map((id) => ({ id_app: id, nombre: APP_CATALOGO[id], nombre_es: APP_CATALOGO[id] }));
+const POR_PAGINA = 100000;
 
 /* ================= Tipos ================= */
 type Columna = { name: string; type: string; maxLength: number | null; nullable: boolean; editable: boolean };
@@ -56,14 +68,19 @@ type Empleado = Record<string, unknown> & { id_usuario: number };
 type Area = { id_area: number; name: string };
 type Departamento = { id_department: number; id_area: number; name: string };
 type Resumen = {
+  fuente: "balance" | "calculado"; actualizado: string | null;
   fecha_ingreso: string | null; fecha_calculo: string | null; acumulado: number;
-  dias_tomados: number; horas_tomadas: number; saldo: number; regla: string; horas_por_dia: number;
+  dias_tomados: number; dias_tomados_historial: number; horas_tomadas: number; saldo: number;
+  dias_ganados_periodo: number; saldo_futuro: number; anios_servicio: number | null;
+  dias_por_anio: number | null; proximo_aniversario: string | null;
+  regla: string; horas_por_dia: number;
 };
 type RegistroVacacion = {
   id_vacacion: number; fecha_inicio: string; fecha_fin: string | null; dias: number; horas: number;
   comentario: string | null; Created: string; CreatedBy: string;
 };
-type Aprobador = { id_registro: number; app: string; id_aprobador: number; aprobador: string | null; correo: string | null; CreatedBy: string };
+type Aprobador = { id_registro: number; pais: string; id_app: number; app: string; orden: number; id_aprobador: number | null; aprobador: string | null; correo: string | null; CreatedBy: string };
+type AppAprob = { id_app: number; nombre: string; nombre_es: string };
 type Cambio = { id_historial: number; campo: string; valor_anterior: string | null; valor_nuevo: string | null; Created: string; CreatedBy: string };
 type Pestana = "info" | "vacaciones" | "aprobadores" | "historial";
 type Estado = "todos" | "activos" | "inactivos";
@@ -142,19 +159,6 @@ function hoyISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function diasHabiles(inicio: string, fin: string) {
-  if (!inicio || !fin) return 0;
-  const a = new Date(inicio + "T00:00:00Z");
-  const b = new Date(fin + "T00:00:00Z");
-  if (isNaN(a.getTime()) || isNaN(b.getTime()) || b < a) return 0;
-  let n = 0;
-  for (const d = new Date(a); d <= b; d.setUTCDate(d.getUTCDate() + 1)) {
-    const dia = d.getUTCDay();
-    if (dia !== 0 && dia !== 6) n++;
-  }
-  return n;
-}
-
 /* ================= Etiquetas y campos ================= */
 function etiqueta(col: string, pais: CodigoPais) {
   const k = col.toLowerCase();
@@ -217,8 +221,8 @@ const BOTON_AZUL =
   "flex h-12 items-center justify-center gap-2 rounded-2xl bg-loto-azul px-6 font-bold text-white shadow-lg shadow-loto-azul/25 transition hover:bg-loto-azul-oscuro disabled:cursor-not-allowed disabled:opacity-50";
 
 /* ================= Piezas pequeñas ================= */
-function Avatar({ nombre, tam = "md" }: { nombre: string; tam?: "sm" | "md" | "lg" }) {
-  const t = tam === "lg" ? "h-20 w-20 text-2xl" : tam === "sm" ? "h-10 w-10 text-sm" : "h-14 w-14 text-lg";
+function Avatar({ nombre, tam = "md" }: { nombre: string; tam?: "xs" | "sm" | "md" | "lg" }) {
+  const t = tam === "lg" ? "h-16 w-16 text-xl" : tam === "sm" ? "h-10 w-10 text-sm" : tam === "xs" ? "h-9 w-9 text-xs rounded-xl" : "h-14 w-14 text-lg";
   return (
     <div className={`flex shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br font-extrabold text-white shadow-md ${t} ${colorAvatar(nombre)}`}>
       {iniciales(nombre)}
@@ -259,13 +263,13 @@ function Kpi({ icono: Icono, titulo, valor: v, detalle, tono = "blanco" }: { ico
 
 function Dato({ icono: Icono, titulo, valor: v }: { icono: LucideIcon; titulo: string; valor: string }) {
   return (
-    <div className="flex items-start gap-3 rounded-2xl p-3 transition hover:bg-slate-50">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-loto-azul/10 text-loto-azul">
+    <div className="flex items-start gap-3 rounded-xl px-3 py-2 transition hover:bg-slate-50">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-loto-azul/10 text-loto-azul">
         <Icono className="h-4 w-4" />
       </span>
       <div className="min-w-0">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-400">{titulo}</p>
-        <p className="break-words font-semibold text-slate-800">{v || "—"}</p>
+        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{titulo}</p>
+        <p className="break-words text-sm font-semibold text-slate-800">{v || "—"}</p>
       </div>
     </div>
   );
@@ -357,7 +361,8 @@ export default function ConsultaEmpleados() {
 
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
-    return empleados.filter((e) => {
+    const num = (e: Empleado) => { const n = Number(valor(e, m.codigo)); return valor(e, m.codigo) && !Number.isNaN(n) ? n : Number.MAX_SAFE_INTEGER; };
+    return [...empleados].sort((a, b) => num(a) - num(b)).filter((e) => {
       const activo = esActivo(m.activo ? e[m.activo] : 1);
       if (estado === "activos" && !activo) return false;
       if (estado === "inactivos" && activo) return false;
@@ -406,17 +411,17 @@ export default function ConsultaEmpleados() {
   const nombreDe = (e: Empleado | null) => valor(e, m.nombre) || `Empleado #${e?.id_usuario ?? ""}`;
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="space-y-5">
       {/* Encabezado */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-loto-azul to-loto-azul-oscuro p-6 text-white shadow-xl shadow-loto-azul/20 lg:p-8">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-loto-azul to-loto-azul-oscuro p-6 text-white shadow-xl shadow-loto-azul/20 lg:px-8 lg:py-6">
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -bottom-24 right-48 h-56 w-56 rounded-full bg-loto-naranja/25 blur-3xl" />
-        <div className="relative flex flex-col gap-6 2xl:flex-row 2xl:items-center 2xl:justify-between">
+        <div className="relative flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
           <div>
             <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-bold uppercase tracking-[0.2em]">
               <Users className="h-4 w-4" /> Consulta de empleados
             </span>
-            <h1 className="mt-4 text-3xl font-extrabold lg:text-4xl">Colaboradores de {NOMBRE_PAIS[pais]}</h1>
+            <h1 className="mt-3 text-2xl font-extrabold lg:text-3xl">Colaboradores de {NOMBRE_PAIS[pais]}</h1>
             <p className="mt-2 max-w-xl text-white/75">
               Busca a cualquier colaborador, revisa su ficha, sus vacaciones y quién le aprueba en cada app.
             </p>
@@ -471,11 +476,14 @@ export default function ConsultaEmpleados() {
       {cargando ? (
         <Cargando texto="Cargando colaboradores..." />
       ) : !error && (
-        <div className="grid gap-6 xl:grid-cols-3">
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
           {/* Lista */}
-          <section className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm xl:col-span-2">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <h2 className="font-extrabold text-slate-800">Colaboradores</h2>
+          <section className="flex min-w-0 flex-col overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <span className="h-5 w-1.5 rounded-full bg-gradient-to-b from-loto-azul to-loto-naranja" />
+                <h2 className="font-extrabold text-slate-800">Colaboradores</h2>
+              </div>
               <span className="rounded-full bg-loto-azul/10 px-3 py-1 text-xs font-bold text-loto-azul">
                 {filtrados.length} {filtrados.length === 1 ? "resultado" : "resultados"}
               </span>
@@ -486,16 +494,15 @@ export default function ConsultaEmpleados() {
                 <p className="font-semibold">No hay colaboradores que coincidan con la búsqueda.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+              <div className="max-h-[calc(100vh-15rem)] min-h-[420px] overflow-auto">
+                <table className="w-full table-fixed text-left text-sm">
+                  <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] uppercase tracking-wider text-slate-500 backdrop-blur">
                     <tr>
-                      <th scope="col" className="px-5 py-3">Código</th>
-                      <th scope="col" className="px-5 py-3">Colaborador</th>
-                      <th scope="col" className="hidden px-5 py-3 md:table-cell">Área / Departamento</th>
-                      <th scope="col" className="hidden px-5 py-3 lg:table-cell">Puesto</th>
-                      <th scope="col" className="px-5 py-3">Estado</th>
-                      <th scope="col" className="px-5 py-3"><span className="sr-only">Acciones</span></th>
+                      <th scope="col" className="w-[76px] px-4 py-2.5">Código</th>
+                      <th scope="col" className="px-3 py-2.5">Colaborador</th>
+                      <th scope="col" className="hidden w-[26%] px-3 py-2.5 md:table-cell">Área · Depto.</th>
+                      <th scope="col" className="hidden w-[24%] px-3 py-2.5 2xl:table-cell">Puesto</th>
+                      <th scope="col" className="w-[56px] px-3 py-2.5"><span className="sr-only">Acciones</span></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -503,37 +510,56 @@ export default function ConsultaEmpleados() {
                       const nombre = nombreDe(e);
                       const activo = esActivo(m.activo ? e[m.activo] : 1);
                       const elegido = actual?.id_usuario === e.id_usuario;
+                      const codigo = valor(e, m.codigo);
+                      const puesto = valor(e, m.puesto);
+                      const area = valor(e, m.area);
+                      const depto = valor(e, m.departamento);
                       return (
                         <tr
                           key={e.id_usuario}
                           onClick={() => setSeleccionado(e.id_usuario)}
-                          className={`cursor-pointer border-l-4 transition ${activo ? "border-l-emerald-400" : "border-l-red-400"} ${elegido ? "bg-loto-azul/5" : "hover:bg-slate-50"}`}
+                          onDoubleClick={() => setFichaId(e.id_usuario)}
+                          className={`group cursor-pointer transition ${elegido ? "bg-gradient-to-r from-loto-naranja/10 via-loto-azul/5 to-transparent" : "hover:bg-slate-50"}`}
                         >
-                          <td className="px-5 py-4 font-mono font-bold text-slate-500">{valor(e, m.codigo) || "—"}</td>
-                          <td className="px-5 py-4">
-                            <div className="flex items-center gap-3">
-                              <Avatar nombre={nombre} tam="sm" />
+                          <td className={`border-l-4 px-4 py-2 ${elegido ? "border-l-loto-naranja" : "border-l-transparent"}`}>
+                            <span className={`inline-flex min-w-[2.5rem] justify-center rounded-lg px-2 py-0.5 font-mono text-xs font-bold ${codigo ? "bg-slate-100 text-slate-600" : "bg-amber-50 text-amber-600"}`}>
+                              {codigo || "S/C"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="relative">
+                                <Avatar nombre={nombre} tam="xs" />
+                                <span
+                                  className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white ${activo ? "bg-emerald-500" : "bg-red-500"}`}
+                                  title={activo ? "Activo" : "Inactivo"}
+                                />
+                              </div>
                               <div className="min-w-0">
-                                <p className="truncate font-bold text-slate-800">{nombre}</p>
-                                <p className="truncate text-xs text-slate-500">{valor(e, m.correo)}</p>
+                                <p className="truncate font-bold text-slate-800" title={nombre}>{nombre}</p>
+                                <p className="truncate text-xs text-slate-500">
+                                  <span className="2xl:hidden">{puesto || valor(e, m.correo)}</span>
+                                  <span className="hidden 2xl:inline">{valor(e, m.correo)}</span>
+                                </p>
                               </div>
                             </div>
                           </td>
-                          <td className="hidden px-5 py-4 md:table-cell">
-                            <p className="font-semibold text-slate-700">{valor(e, m.area) || "—"}</p>
-                            <p className="text-xs text-slate-500">{valor(e, m.departamento)}</p>
+                          <td className="hidden px-3 py-2 md:table-cell">
+                            <p className="truncate font-semibold text-slate-700" title={area}>{area || "—"}</p>
+                            <p className="truncate text-xs text-slate-400" title={depto}>{depto}</p>
                           </td>
-                          <td className="hidden max-w-[220px] px-5 py-4 text-slate-600 lg:table-cell">{valor(e, m.puesto) || "—"}</td>
-                          <td className="px-5 py-4"><EstadoBadge activo={activo} /></td>
-                          <td className="px-5 py-4 text-right">
+                          <td className="hidden px-3 py-2 2xl:table-cell">
+                            <p className="line-clamp-2 text-xs leading-snug text-slate-600" title={puesto}>{puesto || "—"}</p>
+                          </td>
+                          <td className="px-3 py-2 text-right">
                             <button
                               type="button"
                               onClick={(ev) => { ev.stopPropagation(); setFichaId(e.id_usuario); }}
-                              className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja transition hover:bg-loto-naranja hover:text-white"
+                              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-loto-naranja hover:text-white ${elegido ? "bg-loto-naranja text-white shadow-md shadow-loto-naranja/30" : "bg-loto-naranja/10 text-loto-naranja opacity-70 group-hover:opacity-100"}`}
                               aria-label={`Abrir ficha de ${nombre}`}
                               title="Abrir ficha"
                             >
-                              <Pencil className="h-4 w-4" />
+                              <Pencil className="h-3.5 w-3.5" />
                             </button>
                           </td>
                         </tr>
@@ -550,36 +576,41 @@ export default function ConsultaEmpleados() {
                 )}
               </div>
             )}
+            <div className="flex items-center gap-4 border-t border-slate-100 bg-slate-50/60 px-5 py-2 text-[11px] text-slate-500">
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Activo</span>
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-red-500" /> Inactivo</span>
+              <span className="ml-auto hidden sm:inline">Doble clic en una fila para abrir la ficha</span>
+            </div>
           </section>
 
           {/* Vista rápida */}
-          <aside className="xl:sticky xl:top-6 xl:self-start">
+          <aside className="xl:sticky xl:top-20 xl:self-start">
             {actual ? (
               <div className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
-                <div className="relative bg-gradient-to-br from-loto-naranja to-loto-naranja-oscuro p-6 text-white">
+                <div className="relative bg-gradient-to-br from-loto-naranja to-loto-naranja-oscuro p-5 text-white">
                   <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/15" />
                   <div className="relative flex items-center gap-4">
                     <Avatar nombre={nombreDe(actual)} tam="lg" />
                     <div className="min-w-0">
                       <p className="text-xs font-bold uppercase tracking-wider text-white/80">Código {valor(actual, m.codigo) || "—"}</p>
-                      <h3 className="text-xl font-extrabold leading-tight">{nombreDe(actual)}</h3>
-                      <p className="mt-1 text-sm text-white/85">{valor(actual, m.puesto) || "Sin puesto asignado"}</p>
+                      <h3 className="text-lg font-extrabold leading-tight">{nombreDe(actual)}</h3>
+                      <p className="mt-1 line-clamp-2 text-xs text-white/85">{valor(actual, m.puesto) || "Sin puesto asignado"}</p>
                     </div>
                   </div>
                 </div>
-                <div className="grid gap-1 p-3">
+                <div className="grid gap-0.5 p-2">
                   <Dato icono={Building2} titulo="Área" valor={valor(actual, m.area)} />
                   <Dato icono={Briefcase} titulo="Departamento" valor={valor(actual, m.departamento)} />
-                  <Dato icono={UserRound} titulo="Jefe inmediato" valor={valor(actual, m.jefe)} />
+                  <Dato icono={UserRound} titulo="Jefe inmediato" valor={(() => { const j = valor(actual, m.jefe); return j && j === nombreDe(actual) ? "Sin jefe asignado" : j; })()} />
                   <Dato icono={Mail} titulo="Correo" valor={valor(actual, m.correo)} />
                   <Dato icono={CalendarDays} titulo="Fecha de ingreso" valor={m.ingreso ? fechaCorta(actual[m.ingreso]) : ""} />
                   <Dato icono={Hourglass} titulo="Antigüedad" valor={formatoAnios(aniosDesde(m.ingreso ? actual[m.ingreso] : null))} />
-                  <div className="flex items-center justify-between p-3">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Estado</span>
+                  <div className="flex items-center justify-between px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Estado</span>
                     <EstadoBadge activo={esActivo(m.activo ? actual[m.activo] : 1)} />
                   </div>
                 </div>
-                <div className="border-t border-slate-100 p-4">
+                <div className="border-t border-slate-100 p-3">
                   <button type="button" onClick={() => setFichaId(actual.id_usuario)} className={`${BOTON_AZUL} w-full`}>
                     Abrir ficha completa <ChevronRight className="h-5 w-5" />
                   </button>
@@ -667,7 +698,7 @@ function Ficha({ meta, empleado, empleados, pais, onVolver, onGuardado, onAviso 
 
       <div className="animate-aparecer" key={pestana}>
         {pestana === "info" && <InfoEmpleado key={JSON.stringify(empleado)} meta={meta} empleado={empleado} pais={pais} onGuardado={onGuardado} />}
-        {pestana === "vacaciones" && <Vacaciones id={empleado.id_usuario} pais={pais} onAviso={onAviso} />}
+        {pestana === "vacaciones" && <Vacaciones id={empleado.id_usuario} pais={pais} />}
         {pestana === "aprobadores" && <Aprobadores id={empleado.id_usuario} pais={pais} meta={meta} empleados={empleados} onAviso={onAviso} />}
         {pestana === "historial" && <Historial id={empleado.id_usuario} pais={pais} />}
       </div>
@@ -908,10 +939,62 @@ function InfoEmpleado({ meta, empleado, pais, onGuardado }: { meta: Meta; emplea
 }
 
 /* ================= Pestaña: Vacaciones ================= */
-function Vacaciones({ id, pais, onAviso }: { id: number; pais: CodigoPais; onAviso: (t: string) => void }) {
+function Anillo({ valor: v, max, children }: { valor: number; max: number; children: ReactNode }) {
+  const r = 70;
+  const c = 2 * Math.PI * r;
+  const pct = max > 0 ? Math.max(0, Math.min(1, v / max)) : 0;
+  return (
+    <div className="relative h-48 w-48 shrink-0">
+      <svg viewBox="0 0 180 180" className="h-full w-full -rotate-90">
+        <defs>
+          <linearGradient id="anillo-grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#fbbf77" />
+            <stop offset="100%" stopColor="#f28c38" />
+          </linearGradient>
+        </defs>
+        <circle cx="90" cy="90" r={r} fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="14" />
+        <circle
+          cx="90" cy="90" r={r} fill="none" stroke="url(#anillo-grad)" strokeWidth="14" strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={c * (1 - pct)}
+          style={{ transition: "stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1)" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
+    </div>
+  );
+}
+
+function Contador({ valor: v, decimales = 2 }: { valor: number; decimales?: number }) {
+  const [mostrado, setMostrado] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const inicio = performance.now();
+    const paso = (t: number) => {
+      const p = Math.min(1, (t - inicio) / 900);
+      setMostrado(v * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) raf = requestAnimationFrame(paso);
+    };
+    raf = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(raf);
+  }, [v]);
+  return <>{mostrado.toLocaleString("es-HN", { minimumFractionDigits: decimales, maximumFractionDigits: decimales })}</>;
+}
+
+function sumarMeses(iso: string, n: number) {
+  const d = new Date(iso + "T00:00:00");
+  d.setMonth(d.getMonth() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function finDeMes() {
+  const d = new Date();
+  const f = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
+}
+
+function Vacaciones({ id, pais }: { id: number; pais: CodigoPais }) {
   const codigo = CODIGO_PAIS[pais];
   const [resumen, setResumen] = useState<Resumen | null>(null);
-  const [registros, setRegistros] = useState<RegistroVacacion[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
 
@@ -919,17 +1002,11 @@ function Vacaciones({ id, pais, onAviso }: { id: number; pais: CodigoPais; onAvi
   const [futuro, setFuturo] = useState<Resumen | null>(null);
   const [calculando, setCalculando] = useState(false);
 
-  const [form, setForm] = useState({ fecha_inicio: hoyISO(), fecha_fin: hoyISO(), dias: "1", horas: "0", comentario: "" });
-  const [guardando, setGuardando] = useState(false);
-  const [errorForm, setErrorForm] = useState("");
-  const [borrar, setBorrar] = useState<number | null>(null);
-
   const cargar = useCallback(async () => {
     setError("");
     try {
       const r = await pedir<{ resumen: Resumen; registros: RegistroVacacion[] }>(`${API_URL}/empleados/${id}/vacaciones?pais=${codigo}`);
       setResumen(r.resumen);
-      setRegistros(r.registros);
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -939,10 +1016,12 @@ function Vacaciones({ id, pais, onAviso }: { id: number; pais: CodigoPais; onAvi
 
   useEffect(() => { cargar(); }, [cargar]);
 
-  async function calcular() {
+  async function calcular(fecha = fechaFutura) {
+    if (!fecha) return;
     setCalculando(true);
+    setError("");
     try {
-      setFuturo(await pedir<Resumen>(`${API_URL}/empleados/${id}/saldo?pais=${codigo}&fecha=${fechaFutura}`));
+      setFuturo(await pedir<Resumen>(`${API_URL}/empleados/${id}/saldo?pais=${codigo}&fecha=${fecha}`));
     } catch (e) {
       setError(mensajeDe(e));
     } finally {
@@ -950,179 +1029,160 @@ function Vacaciones({ id, pais, onAviso }: { id: number; pais: CodigoPais; onAvi
     }
   }
 
-  function cambiarFechas(campo: "fecha_inicio" | "fecha_fin", v: string) {
-    setForm((f) => {
-      const n = { ...f, [campo]: v };
-      if (campo === "fecha_inicio" && n.fecha_fin < v) n.fecha_fin = v;
-      n.dias = String(diasHabiles(n.fecha_inicio, n.fecha_fin));
-      return n;
-    });
-  }
-
-  async function registrar(ev: FormEvent) {
-    ev.preventDefault();
-    setErrorForm("");
-    if (Number(form.dias) + Number(form.horas) <= 0) return setErrorForm("Indica los días u horas tomadas.");
-    setGuardando(true);
-    try {
-      await pedir(`${API_URL}/empleados/${id}/vacaciones`, {
-        method: "POST",
-        body: JSON.stringify({ ...form, dias: Number(form.dias), horas: Number(form.horas), pais: codigo, usuario: USUARIO }),
-      });
-      onAviso("Vacaciones registradas");
-      setForm({ fecha_inicio: hoyISO(), fecha_fin: hoyISO(), dias: "1", horas: "0", comentario: "" });
-      setFuturo(null);
-      await cargar();
-    } catch (e) {
-      setErrorForm(mensajeDe(e));
-    } finally {
-      setGuardando(false);
-    }
-  }
-
-  async function eliminar(idv: number) {
-    try {
-      await pedir(`${API_URL}/empleados/vacaciones/${idv}?pais=${codigo}`, { method: "DELETE" });
-      onAviso("Registro eliminado");
-      setBorrar(null);
-      setFuturo(null);
-      await cargar();
-    } catch (e) {
-      setError(mensajeDe(e));
-    }
+  function elegirAtajo(fecha: string) {
+    setFechaFutura(fecha);
+    calcular(fecha);
   }
 
   if (cargando) return <Cargando texto="Calculando vacaciones..." />;
   if (error && !resumen) return <ErrorCaja texto={error} onReintentar={cargar} />;
   if (!resumen) return null;
 
-  const usado = resumen.acumulado > 0 ? Math.min(100, ((resumen.acumulado - resumen.saldo) / resumen.acumulado) * 100) : 0;
+  const porAnio = resumen.dias_por_anio ?? 0;
+  const usado = resumen.acumulado > 0 ? Math.min(100, Math.max(0, (resumen.dias_tomados / resumen.acumulado) * 100)) : 0;
+  const negativo = resumen.saldo < 0;
+  const atajos = [
+    { texto: "Fin de mes", fecha: finDeMes() },
+    { texto: "Fin de año", fecha: `${new Date().getFullYear()}-12-31` },
+    { texto: "En 6 meses", fecha: sumarMeses(hoyISO(), 6) },
+    ...(resumen.proximo_aniversario ? [{ texto: "Aniversario", fecha: resumen.proximo_aniversario }] : []),
+  ];
 
   return (
     <div className="space-y-6">
       {error && <ErrorCaja texto={error} />}
-      {!resumen.fecha_ingreso && (
-        <ErrorCaja texto="Este colaborador no tiene fecha de ingreso, por eso no se puede calcular su saldo. Agrégala en la pestaña Información." />
-      )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi tono="verde" icono={TreePalm} titulo="Saldo disponible" valor={`${numero(resumen.saldo)} d`} detalle={`al ${fechaCorta(resumen.fecha_calculo)}`} />
-        <Kpi tono="azul" icono={CalendarDays} titulo="Días tomados" valor={numero(resumen.dias_tomados)} detalle="días registrados" />
-        <Kpi tono="azul" icono={Clock} titulo="Horas tomadas" valor={numero(resumen.horas_tomadas)} detalle={`${resumen.horas_por_dia} h = 1 día`} />
-        <Kpi tono="azul" icono={TrendingUp} titulo="Acumulado" valor={numero(resumen.acumulado)} detalle={`desde ${fechaCorta(resumen.fecha_ingreso)}`} />
-      </div>
+      {/* ===== Héroe del saldo ===== */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-loto-azul via-loto-azul-oscuro to-[#13295a] p-6 text-white shadow-2xl shadow-loto-azul/30 lg:p-8">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-loto-naranja/30 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-sky-400/20 blur-3xl" />
+        <TreePalm className="pointer-events-none absolute -bottom-6 right-6 h-40 w-40 text-white/5" />
 
-      <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
-        <div className="mb-2 flex justify-between text-sm font-semibold text-slate-600">
-          <span>Uso de vacaciones acumuladas</span>
-          <span>{usado.toFixed(0)} %</span>
+        <div className="relative flex flex-col items-center gap-8 lg:flex-row lg:items-center">
+          <Anillo valor={Math.max(0, resumen.saldo)} max={porAnio || Math.max(resumen.saldo, 1)}>
+            <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Saldo</span>
+            <span className={`text-5xl font-black tabular-nums ${negativo ? "text-red-300" : ""}`}><Contador valor={resumen.saldo} /></span>
+            <span className="text-sm font-semibold text-white/80">días disponibles</span>
+          </Anillo>
+
+          <div className="w-full flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em]">
+                <TreePalm className="h-4 w-4" /> Información saldo vacaciones
+              </span>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${resumen.fuente === "balance" ? "bg-emerald-400/20 text-emerald-200" : "bg-amber-400/20 text-amber-200"}`}>
+                {resumen.fuente === "balance" ? `Balance oficial · ${fechaHora(resumen.actualizado)}` : "Calculado con la ley del país"}
+              </span>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {[
+                { t: "Días tomados", v: resumen.dias_tomados, i: CalendarDays, d: resumen.dias_tomados_historial ? `${numero(resumen.dias_tomados_historial)} en historial` : "desde el ingreso" },
+                { t: "Saldo días", v: resumen.saldo, i: TreePalm, d: porAnio ? `le tocan ${porAnio} días este año` : "disponibles hoy", resaltar: true },
+                { t: "Horas tomadas", v: resumen.horas_tomadas, i: Clock, d: `≈ ${numero(resumen.horas_tomadas / resumen.horas_por_dia)} días de ${resumen.horas_por_dia} h` },
+              ].map(({ t, v, i: Icono, d, resaltar }) => (
+                <div key={t} className={`rounded-2xl p-4 ring-1 backdrop-blur transition hover:-translate-y-0.5 ${resaltar ? "bg-white text-slate-800 ring-white shadow-xl" : "bg-white/10 ring-white/15"}`}>
+                  <div className="flex items-center gap-2">
+                    <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${resaltar ? "bg-loto-naranja text-white" : "bg-white/15"}`}><Icono className="h-4 w-4" /></span>
+                    <span className={`text-[11px] font-bold uppercase tracking-wider ${resaltar ? "text-slate-500" : "text-white/70"}`}>{t}</span>
+                  </div>
+                  <p className={`mt-2 text-3xl font-black tabular-nums ${resaltar && negativo ? "text-red-600" : ""}`}><Contador valor={v} /></p>
+                  <p className={`text-xs ${resaltar ? "text-slate-500" : "text-white/65"}`}>{d}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5">
+              <div className="mb-1.5 flex justify-between text-xs font-semibold text-white/75">
+                <span>Ha usado {usado.toFixed(0)} % de los {numero(resumen.acumulado)} días ganados</span>
+                <span>Ingreso: {fechaCorta(resumen.fecha_ingreso)}</span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-white/15">
+                <div className="h-full rounded-full bg-gradient-to-r from-amber-300 to-loto-naranja transition-all duration-1000" style={{ width: `${usado}%` }} />
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="h-3 overflow-hidden rounded-full bg-slate-100">
-          <div className="h-full rounded-full bg-gradient-to-r from-loto-azul to-loto-naranja transition-all" style={{ width: `${usado}%` }} />
-        </div>
-        <p className="mt-3 text-xs text-slate-500">{resumen.regla}</p>
-      </div>
+      </section>
 
       <div className="grid gap-6 xl:grid-cols-5">
-        {/* Saldo a futuro */}
-        <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm xl:col-span-2 lg:p-6">
-          <h2 className="mb-1 flex items-center gap-3 text-lg font-extrabold text-slate-800">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja"><Calculator className="h-5 w-5" /></span>
-            Consulta de saldo a futuro
+        {/* ===== Consulta saldo futuro ===== */}
+        <section className="relative overflow-hidden rounded-3xl border border-slate-100 bg-white p-5 shadow-sm xl:col-span-3 lg:p-6">
+          <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-loto-naranja/10 blur-2xl" />
+          <h2 className="relative flex items-center gap-3 text-lg font-extrabold text-slate-800">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-loto-naranja to-loto-naranja-oscuro text-white shadow-lg shadow-loto-naranja/30"><Calculator className="h-5 w-5" /></span>
+            Consulta saldo futuro
           </h2>
-          <p className="mb-5 text-sm text-slate-500">¿Cuántos días tendrá disponibles en una fecha?</p>
-          <label htmlFor="fecha-futura" className="mb-1.5 block text-sm font-semibold text-slate-600">Fecha a calcular</label>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input id="fecha-futura" type="date" value={fechaFutura} min={hoyISO()} onChange={(e) => { setFechaFutura(e.target.value); setFuturo(null); }} className={CAMPO} />
-            <button type="button" onClick={calcular} disabled={!fechaFutura || calculando || !resumen.fecha_ingreso} className={`${BOTON_AZUL} shrink-0`}>
+          <p className="relative mt-1 text-sm text-slate-500">Elige una fecha y te digo cuántos días tendrá disponibles.</p>
+
+          <div className="relative mt-5 flex flex-wrap gap-2">
+            {atajos.map((a) => (
+              <button
+                key={a.texto}
+                type="button"
+                onClick={() => elegirAtajo(a.fecha)}
+                className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${fechaFutura === a.fecha ? "bg-loto-azul text-white shadow-md" : "bg-slate-100 text-slate-600 hover:bg-loto-azul/10 hover:text-loto-azul"}`}
+              >
+                {a.texto}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <label htmlFor="fecha-futura" className="mb-1.5 block text-sm font-semibold text-slate-600">Fecha a calcular</label>
+              <input id="fecha-futura" type="date" value={fechaFutura} min={hoyISO()} onChange={(e) => { setFechaFutura(e.target.value); setFuturo(null); }} className={CAMPO} />
+            </div>
+            <button type="button" onClick={() => calcular()} disabled={!fechaFutura || calculando} className={`${BOTON_AZUL} shrink-0 sm:w-44`}>
               {calculando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Calculator className="h-5 w-5" />} Calcular
             </button>
           </div>
-          {futuro && (
-            <div className="animate-aparecer mt-5 rounded-2xl bg-gradient-to-br from-loto-azul to-loto-azul-oscuro p-5 text-white">
-              <p className="text-sm text-white/75">Al {fechaCorta(futuro.fecha_calculo)} tendrá</p>
-              <p className="mt-1 text-4xl font-extrabold">{numero(futuro.saldo)} <span className="text-lg font-bold">días</span></p>
-              <p className="mt-2 text-sm text-white/80">
-                +{numero(Math.max(0, futuro.saldo - resumen.saldo))} días más que hoy
-              </p>
-            </div>
-          )}
+
+          <div className="relative mt-5 min-h-[140px]">
+            {futuro ? (
+              <div className="animate-aparecer grid gap-4 rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-600 p-5 text-white shadow-xl shadow-emerald-500/25 sm:grid-cols-[1fr_auto] sm:items-center">
+                <div>
+                  <p className="text-sm font-semibold text-white/80">Días calculados a futuro · al {fechaCorta(futuro.fecha_calculo)}</p>
+                  <p className="mt-1 text-5xl font-black tabular-nums"><Contador valor={futuro.saldo_futuro} /> <span className="text-xl font-bold">días</span></p>
+                </div>
+                <div className="flex gap-3 sm:flex-col">
+                  <span className="rounded-2xl bg-white/15 px-4 py-2 text-sm font-bold">+{numero(futuro.dias_ganados_periodo)} días ganados</span>
+                  <span className="rounded-2xl bg-white/15 px-4 py-2 text-sm font-bold">≈ {numero(futuro.saldo_futuro * futuro.horas_por_dia)} horas</span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex h-full min-h-[140px] flex-col items-center justify-center rounded-3xl border-2 border-dashed border-slate-200 text-center text-slate-400">
+                <Sparkles className="mb-2 h-7 w-7" />
+                <p className="text-sm font-semibold">Elige un atajo o una fecha y presiona Calcular.</p>
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* Registrar */}
-        <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm xl:col-span-3 lg:p-6">
-          <h2 className="mb-5 flex items-center gap-3 text-lg font-extrabold text-slate-800">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja"><Plus className="h-5 w-5" /></span>
-            Registrar vacaciones tomadas
+        {/* ===== Datos de la ley ===== */}
+        <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm xl:col-span-2 lg:p-6">
+          <h2 className="flex items-center gap-3 text-lg font-extrabold text-slate-800">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-loto-azul/10 text-loto-azul"><Award className="h-5 w-5" /></span>
+            Antigüedad y derecho
           </h2>
-          <form onSubmit={registrar} className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="v-inicio" className="mb-1.5 block text-sm font-semibold text-slate-600">Desde</label>
-              <input id="v-inicio" type="date" required value={form.fecha_inicio} onChange={(e) => cambiarFechas("fecha_inicio", e.target.value)} className={CAMPO} />
-            </div>
-            <div>
-              <label htmlFor="v-fin" className="mb-1.5 block text-sm font-semibold text-slate-600">Hasta</label>
-              <input id="v-fin" type="date" required min={form.fecha_inicio} value={form.fecha_fin} onChange={(e) => cambiarFechas("fecha_fin", e.target.value)} className={CAMPO} />
-            </div>
-            <div>
-              <label htmlFor="v-dias" className="mb-1.5 block text-sm font-semibold text-slate-600">Días (hábiles)</label>
-              <input id="v-dias" type="number" min="0" step="0.5" value={form.dias} onChange={(e) => setForm((f) => ({ ...f, dias: e.target.value }))} className={CAMPO} />
-            </div>
-            <div>
-              <label htmlFor="v-horas" className="mb-1.5 block text-sm font-semibold text-slate-600">Horas</label>
-              <input id="v-horas" type="number" min="0" step="0.25" value={form.horas} onChange={(e) => setForm((f) => ({ ...f, horas: e.target.value }))} className={CAMPO} />
-            </div>
-            <div className="sm:col-span-2">
-              <label htmlFor="v-comentario" className="mb-1.5 block text-sm font-semibold text-slate-600">Comentario (opcional)</label>
-              <input id="v-comentario" maxLength={500} value={form.comentario} onChange={(e) => setForm((f) => ({ ...f, comentario: e.target.value }))} placeholder="Ej. Vacaciones de fin de año" className={CAMPO} />
-            </div>
-            {errorForm && <p className="text-sm font-semibold text-red-600 sm:col-span-2">{errorForm}</p>}
-            <div className="sm:col-span-2">
-              <button type="submit" disabled={guardando} className={`${BOTON_PRIMARIO} w-full`}>
-                {guardando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />} Registrar
-              </button>
-            </div>
-          </form>
+          <div className="mt-5 space-y-3">
+            {[
+              { t: "Años de servicio", v: resumen.anios_servicio === null ? "—" : `${numero(resumen.anios_servicio)} años`, i: Hourglass },
+              { t: "Días por año (ley)", v: porAnio ? `${porAnio} días` : "—", i: TrendingUp },
+              { t: "Próximo aniversario", v: fechaCorta(resumen.proximo_aniversario), i: CalendarDays },
+              { t: "Días ganados acumulados", v: `${numero(resumen.acumulado)} días`, i: Sparkles },
+            ].map(({ t, v, i: Icono }) => (
+              <div key={t} className="flex items-center gap-3 rounded-2xl bg-slate-50 p-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-loto-azul shadow-sm"><Icono className="h-4 w-4" /></span>
+                <span className="flex-1 text-sm text-slate-500">{t}</span>
+                <span className="font-extrabold text-slate-800">{v}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-4 rounded-2xl bg-loto-azul/5 p-3 text-xs leading-relaxed text-slate-500">{resumen.regla}</p>
         </section>
       </div>
 
-      {/* Historial de vacaciones */}
-      <section className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
-        <div className="border-b border-slate-100 px-5 py-4">
-          <h2 className="font-extrabold text-slate-800">Vacaciones registradas</h2>
-        </div>
-        {registros.length === 0 ? (
-          <p className="py-12 text-center text-slate-500">Todavía no hay vacaciones registradas.</p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {registros.map((r) => (
-              <li key={r.id_vacacion} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600"><TreePalm className="h-5 w-5" /></span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold text-slate-800">
-                    {fechaCorta(r.fecha_inicio)}{r.fecha_fin && r.fecha_fin !== r.fecha_inicio ? ` → ${fechaCorta(r.fecha_fin)}` : ""}
-                  </p>
-                  <p className="text-sm text-slate-500">
-                    {Number(r.dias) > 0 && `${numero(Number(r.dias))} días`}{Number(r.dias) > 0 && Number(r.horas) > 0 && " · "}{Number(r.horas) > 0 && `${numero(Number(r.horas))} horas`}
-                    {r.comentario && ` · ${r.comentario}`}
-                  </p>
-                  <p className="text-xs text-slate-400">Registrado por {r.CreatedBy.split("@")[0]} el {fechaHora(r.Created)}</p>
-                </div>
-                {borrar === r.id_vacacion ? (
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => eliminar(r.id_vacacion)} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700">Eliminar</button>
-                    <button type="button" onClick={() => setBorrar(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-200">No</button>
-                  </div>
-                ) : (
-                  <button type="button" onClick={() => setBorrar(r.id_vacacion)} aria-label="Eliminar registro" className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-red-50 hover:text-red-600">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }
@@ -1135,6 +1195,8 @@ function Aprobadores({ id, pais, meta, empleados, onAviso }: { id: number; pais:
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const [app, setApp] = useState("");
+  const [orden, setOrden] = useState("1");
+  const [apps, setApps] = useState<AppAprob[]>(() => appsDefecto(pais));
   const [buscar, setBuscar] = useState("");
   const [aprobador, setAprobador] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -1153,6 +1215,13 @@ function Aprobadores({ id, pais, meta, empleados, onAviso }: { id: number; pais:
 
   useEffect(() => { cargar(); }, [cargar]);
 
+  useEffect(() => {
+    setApps(appsDefecto(pais));
+    pedir<AppAprob[]>(`${API_URL}/empleados/apps-aprobacion?pais=${codigo}`)
+      .then((r) => { if (r.length) setApps(r); })
+      .catch(() => { /* se queda la lista de respaldo */ });
+  }, [pais, codigo]);
+
   const candidatos = useMemo(() => {
     const q = buscar.trim().toLowerCase();
     return empleados
@@ -1169,7 +1238,7 @@ function Aprobadores({ id, pais, meta, empleados, onAviso }: { id: number; pais:
     try {
       await pedir(`${API_URL}/empleados/${id}/aprobadores`, {
         method: "POST",
-        body: JSON.stringify({ pais: codigo, usuario: USUARIO, app, id_aprobador: Number(aprobador) }),
+        body: JSON.stringify({ pais: codigo, usuario: USUARIO, id_app: Number(app), orden: Number(orden), id_aprobador: Number(aprobador) }),
       });
       onAviso("Aprobador agregado");
       setAprobador("");
@@ -1193,8 +1262,11 @@ function Aprobadores({ id, pais, meta, empleados, onAviso }: { id: number; pais:
     }
   }
 
-  const porApp = APPS_APROBACION.concat(lista.map((a) => a.app).filter((a) => !APPS_APROBACION.includes(a)))
-    .map((nombreApp) => ({ app: nombreApp, items: lista.filter((a) => a.app === nombreApp) }));
+  const extras = [...new Map(lista.filter((a) => !apps.some((x) => x.id_app === a.id_app)).map((a) => [a.id_app, { id_app: a.id_app, nombre: a.app, nombre_es: a.app }])).values()];
+  const porApp = [...apps, ...extras]
+    .map((x) => ({ app: x.nombre_es, idApp: x.id_app, items: lista.filter((a) => a.id_app === x.id_app).sort((a, b) => a.orden - b.orden) }))
+    .sort((a, b) => Number(b.items.length > 0) - Number(a.items.length > 0));
+  const asignadas = porApp.filter((x) => x.items.length).length;
 
   return (
     <div className="space-y-6">
@@ -1202,13 +1274,22 @@ function Aprobadores({ id, pais, meta, empleados, onAviso }: { id: number; pais:
         <h2 className="mb-5 flex items-center gap-3 text-lg font-extrabold text-slate-800">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-loto-naranja/10 text-loto-naranja"><ShieldCheck className="h-5 w-5" /></span>
           Asignar aprobador
+          <span className="ml-auto rounded-full bg-loto-azul/10 px-3 py-1 text-xs font-bold text-loto-azul">
+            {asignadas} de {porApp.length} apps con aprobador
+          </span>
         </h2>
-        <form onSubmit={agregar} className="grid gap-4 lg:grid-cols-[1fr_1fr_1.4fr_auto] lg:items-end">
+        <form onSubmit={agregar} className="grid gap-4 lg:grid-cols-[1fr_110px_1fr_1.4fr_auto] lg:items-end">
           <div>
             <label htmlFor="a-app" className="mb-1.5 block text-sm font-semibold text-slate-600">App</label>
             <select id="a-app" value={app} onChange={(e) => setApp(e.target.value)} className={CAMPO}>
               <option value="">Seleccione la app...</option>
-              {APPS_APROBACION.map((a) => <option key={a} value={a}>{a}</option>)}
+              {apps.map((a) => <option key={a.id_app} value={a.id_app}>{a.nombre_es}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="a-orden" className="mb-1.5 block text-sm font-semibold text-slate-600">Nivel</label>
+            <select id="a-orden" value={orden} onChange={(e) => setOrden(e.target.value)} className={CAMPO}>
+              {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}.º</option>)}
             </select>
           </div>
           <div>
@@ -1235,8 +1316,8 @@ function Aprobadores({ id, pais, meta, empleados, onAviso }: { id: number; pais:
         <Cargando texto="Cargando aprobadores..." />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-          {porApp.map(({ app: nombreApp, items }) => (
-            <section key={nombreApp} className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
+          {porApp.map(({ app: nombreApp, idApp, items }) => (
+            <section key={idApp} className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h3 className="font-extrabold text-slate-800">{nombreApp}</h3>
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${items.length ? "bg-loto-azul/10 text-loto-azul" : "bg-amber-50 text-amber-700"}`}>
@@ -1249,9 +1330,10 @@ function Aprobadores({ id, pais, meta, empleados, onAviso }: { id: number; pais:
                 <ul className="space-y-2">
                   {items.map((a) => (
                     <li key={a.id_registro} className="flex items-center gap-3 rounded-2xl bg-slate-50 p-3">
-                      <Avatar nombre={a.aprobador ?? "?"} tam="sm" />
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-loto-naranja text-xs font-extrabold text-white" title={`Nivel ${a.orden}`}>{a.orden}</span>
+                      <Avatar nombre={a.aprobador ?? "?"} tam="xs" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-bold text-slate-800">{a.aprobador ?? `Usuario #${a.id_aprobador}`}</p>
+                        <p className="truncate font-bold text-slate-800">{a.aprobador ?? a.correo ?? "Sin nombre"}</p>
                         <p className="truncate text-xs text-slate-500">{a.correo}</p>
                       </div>
                       {borrar === a.id_registro ? (

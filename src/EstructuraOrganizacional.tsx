@@ -25,17 +25,8 @@ const API_URL = "/api";
 
 const USUARIO = "omartinez@loto.hn";
 
-const CODIGO_PAIS = {
-  HN: "HN",
-  SV: "SV",
-  NI: "NIC",
-} as const;
-
-const NOMBRE_PAIS = {
-  HN: "Honduras",
-  SV: "El Salvador",
-  NI: "Nicaragua",
-} as const;
+const CODIGO_PAIS = { HN: "HN", SV: "SV", NI: "NIC", LV: "LV" } as const;
+const NOMBRE_PAIS = { HN: "Honduras", SV: "El Salvador", NI: "Nicaragua", LV: "Loveo" } as const;
 
 /* ================= TIPOS ================= */
 

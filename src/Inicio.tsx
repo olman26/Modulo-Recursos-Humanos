@@ -112,7 +112,7 @@ export default function Inicio() {
       </main>
 
       <footer className="relative pb-5 text-center text-xs text-slate-400">
-        © {new Date().getFullYear()} Loterías Electrónicas de Honduras · Honduras · El Salvador · Nicaragua
+        © {new Date().getFullYear()} Loterías Electrónicas de Honduras · Honduras · El Salvador · Nicaragua · Loveo
       </footer>
     </div>
   );
