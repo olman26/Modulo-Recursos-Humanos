@@ -39,7 +39,7 @@ const BANCOS: Record<PaisCode, string[]> = {
   LV: ["FICOHSA", "BAC Credomatic", "Banco Atlántida", "Banpaís", "Banco Occidente"],
 };
 
-const TIPOS_CONTRATO = ["Contrato indefinido", "Contrato temporal", "Por obra", "Servicios profesionales"];
+const TIPOS_CONTRATO = ["Contrato indefinido", "Contrato temporal", "Externo", "Pasantía/Práctica profesional"];
 const ESTADOS_CIVILES = ["Soltero/a", "Casado/a", "Unión Libre", "Divorciado/a", "Viudo/a"];
 const GENEROS = ["Femenino", "Masculino"];
 const ORGANIZACIONES = ["LOTO", "LOVEO", "Intercompany-CBN"];

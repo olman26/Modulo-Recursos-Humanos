@@ -7,6 +7,7 @@
     "dev": "vite",
     "server": "node server/server.js",
     "start": "node server/server.js",
+    "subir": "npm run build && git add . && git commit -m \"Actualizacion\" && git push origin main && git push github main",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
