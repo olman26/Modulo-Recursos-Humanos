@@ -8,6 +8,7 @@ import { getPool } from "./db.js";
 import usuariosRoutes from "./routes/usuarios.routes.js";
 import estructuraRoutes from "./routes/estructura.routes.js";
 import empleadosRoutes from "./routes/empleados.routes.js";
+import nuevoIngresoRoutes from "./routes/nuevoingreso.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 3002;
@@ -30,6 +31,7 @@ app.get("/api/salud", async (_req, res) => {
 
 // Rutas de la API
 app.use("/api/usuarios", usuariosRoutes);    // Nuevo Ingreso
+app.use("/api/nuevo-ingreso", nuevoIngresoRoutes); // Nuevo Ingreso (último código, jefes, guardar)
 app.use("/api/empleados", empleadosRoutes);  // Consulta de Empleados
 app.use("/api", estructuraRoutes);           // Áreas y Departamentos
 

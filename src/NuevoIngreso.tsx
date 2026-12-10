@@ -1,10 +1,10 @@
-import { useState } from "react";
-import type { ReactNode, FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode, FormEvent, KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   User, Briefcase, Wallet, Gift, ClipboardCheck, Check, ChevronLeft, ChevronRight, ChevronDown,
   Save, Hash, Mail, Fingerprint, Calendar, Building2, MapPin, Clock, Home, ShieldCheck, Car,
-  CheckCircle2, AlertTriangle, UserPlus, Landmark,
+  CheckCircle2, AlertTriangle, UserPlus, Landmark, Layers, Sparkles, Users, Award, Loader2, X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { PAISES, usePais } from "./PaisContext";
@@ -12,10 +12,11 @@ import type { PaisCode } from "./PaisContext";
 import Bandera from "./Bandera";
 
 // En tu PC usa el puerto 3002; en Azure usa el mismo sitio
-const API_URL = import.meta.env.DEV ? "http://localhost:3002/api/usuarios" : "/api/usuarios";
+const API = import.meta.env.DEV ? "http://localhost:3002/api" : "/api";
+const API_URL = `${API}/nuevo-ingreso`;
 const CREADO_POR = "omartinez@loto.hn";
 
-// Lo que se guarda en la columna "pais"
+// Lo que se muestra como país y lo que usan las tablas de estructura (áreas, departamentos, posiciones)
 const CODIGO_PAIS: Record<PaisCode, string> = { HN: "HN", SV: "SV", NI: "NIC", LV: "LV" };
 
 const DOCUMENTOS: Record<PaisCode, { id: string; fiscal: string; social: string }> = {
@@ -25,33 +26,98 @@ const DOCUMENTOS: Record<PaisCode, { id: string; fiscal: string; social: string 
   LV: { id: "DNI", fiscal: "RTN", social: "IHSS" },
 };
 
+const OFICINAS_HN = [
+  "Oficina La Esperanza", "Oficina TGU", "Oficina SPS",
+  "Kiosco Mall Multiplaza SPS", "Kiosco Mall Multiplaza TGU", "Kiosco Mega Plaza SPS", "Kiosco Metromall TGU",
+  "Kiosco City Mall SPS", "Kiosco City Mall TGU", "Kiosko Multiplaza SPS", "Kiosko City Mall SPS",
+  "Lotocentro Choluteca", "Lotocentro Comayagua", "Lotocentro Danlí", "Lotocentro El Progreso",
+  "Lotocentro Juticalpa", "Lotocentro La Ceiba", "Lotocentro La Entrada", "Lotocentro Puerto Cortés",
+  "Lotocentro Roatán", "Lotocentro Santa Bárbara", "Lotocentro Santa Rosa", "Lotocentro Siguatepeque",
+  "Lotocentro Tegucigalpa", "Lotocentro Tela", "Lotocentro Tercera Avenida SPS", "Lotocentro Tocoa",
+  "Lotocentro Zonal Belén", "Set Loto TVC",
+];
 const OFICINAS: Record<PaisCode, string[]> = {
-  HN: ["Oficina TGU", "Oficina SPS", "Lotocentro La Ceiba", "Kiosco Mega Plaza SPS"],
+  HN: OFICINAS_HN,
+  LV: OFICINAS_HN,
   SV: ["Oficina San Salvador", "Oficina Santa Ana"],
   NI: ["Oficina Managua", "Oficina León"],
-  LV: ["Oficina TGU", "Oficina SPS"],
 };
 
+const BANCOS_HN = ["BANCO ATLANTIDA", "BANCO DE OCCIDENTE", "BAN PAIS", "BAC", "DAVIVIENDA", "FICOHSA", "LAFISE", "BANRURAL", "BANTRAB", "BANHCAFE"];
 const BANCOS: Record<PaisCode, string[]> = {
-  HN: ["FICOHSA", "BAC Credomatic", "Banco Atlántida", "Banpaís", "Banco Occidente"],
+  HN: BANCOS_HN,
+  LV: BANCOS_HN,
   SV: ["Banco Agrícola", "Banco Cuscatlán", "BAC Credomatic", "Davivienda"],
   NI: ["BANPRO", "LAFISE Bancentro", "BAC Credomatic", "Ficohsa Nicaragua"],
-  LV: ["FICOHSA", "BAC Credomatic", "Banco Atlántida", "Banpaís", "Banco Occidente"],
 };
 
+const CATEGORIAS = ["A", "B", "C", "D"];
+const JORNADAS = ["Diurna", "Mixta", "Nocturna"];
 const TIPOS_CONTRATO = ["Contrato indefinido", "Contrato temporal", "Externo", "Pasantía/Práctica profesional"];
 const ESTADOS_CIVILES = ["Soltero/a", "Casado/a", "Unión Libre", "Divorciado/a", "Viudo/a"];
 const GENEROS = ["Femenino", "Masculino"];
 const ORGANIZACIONES = ["LOTO", "LOVEO", "Intercompany-CBN"];
-const VEHICULOS = ["Automóvil", "Motocicleta", "Pick-up"];
-const COMBUSTIBLES = ["Gasolina regular", "Gasolina súper", "Diésel"];
+const VEHICULOS = ["Turismo", "Camioneta", "Pick-up"];
+const COMBUSTIBLES = ["KM-Gasolina", "KM-Diesel"];
+
+// 18 departamentos y 298 municipios de Honduras (se usa para Honduras y Loveo)
+const HONDURAS: Record<string, string[]> = {
+  "Atlántida": ["La Ceiba", "El Porvenir", "Esparta", "Jutiapa", "La Masica", "San Francisco", "Tela", "Arizona"],
+  "Colón": ["Trujillo", "Balfate", "Iriona", "Limón", "Sabá", "Santa Fe", "Santa Rosa de Aguán", "Sonaguera", "Tocoa", "Bonito Oriental"],
+  "Comayagua": ["Comayagua", "Ajuterique", "El Rosario", "Esquías", "Humuya", "La Libertad", "Lamaní", "La Trinidad", "Lejamaní", "Meámbar", "Minas de Oro", "Ojos de Agua", "San Jerónimo", "San José de Comayagua", "San José del Potrero", "San Luis", "San Sebastián", "Siguatepeque", "Villa de San Antonio", "Las Lajas", "Taulabé"],
+  "Copán": ["Santa Rosa de Copán", "Cabañas", "Concepción", "Copán Ruinas", "Corquín", "Cucuyagua", "Dolores", "Dulce Nombre", "El Paraíso", "Florida", "La Jigua", "La Unión", "Nueva Arcadia", "San Agustín", "San Antonio", "San Jerónimo", "San José", "San Juan de Opoa", "San Nicolás", "San Pedro", "Santa Rita", "Trinidad de Copán", "Veracruz"],
+  "Cortés": ["San Pedro Sula", "Choloma", "Omoa", "Pimienta", "Potrerillos", "Puerto Cortés", "San Antonio de Cortés", "San Francisco de Yojoa", "San Manuel", "Santa Cruz de Yojoa", "Villanueva", "La Lima"],
+  "Choluteca": ["Choluteca", "Apacilagua", "Concepción de María", "Duyure", "El Corpus", "El Triunfo", "Marcovia", "Morolica", "Namasigüe", "Orocuina", "Pespire", "San Antonio de Flores", "San Isidro", "San José", "San Marcos de Colón", "Santa Ana de Yusguare"],
+  "El Paraíso": ["Yuscarán", "Alauca", "Danlí", "El Paraíso", "Güinope", "Jacaleapa", "Liure", "Morocelí", "Oropolí", "Potrerillos", "San Antonio de Flores", "San Lucas", "San Matías", "Soledad", "Teupasenti", "Texiguat", "Vado Ancho", "Yauyupe", "Trojes"],
+  "Francisco Morazán": ["Distrito Central", "Alubarén", "Cedros", "Curarén", "El Porvenir", "Guaimaca", "La Libertad", "La Venta", "Lepaterique", "Maraita", "Marale", "Nueva Armenia", "Ojojona", "Orica", "Reitoca", "Sabanagrande", "San Antonio de Oriente", "San Buenaventura", "San Ignacio", "San Juan de Flores", "San Miguelito", "Santa Ana", "Santa Lucía", "Talanga", "Tatumbla", "Valle de Ángeles", "Villa de San Francisco", "Vallecillo"],
+  "Gracias a Dios": ["Puerto Lempira", "Brus Laguna", "Ahuas", "Juan Francisco Bulnes", "Ramón Villeda Morales", "Wampusirpi"],
+  "Intibucá": ["La Esperanza", "Camasca", "Colomoncagua", "Concepción", "Dolores", "Intibucá", "Jesús de Otoro", "Magdalena", "Masaguara", "San Antonio", "San Isidro", "San Juan", "San Marcos de la Sierra", "San Miguel Guancapla", "Santa Lucía", "Yamaranguila", "San Francisco de Opalaca"],
+  "Islas de la Bahía": ["Roatán", "Guanaja", "José Santos Guardiola", "Utila"],
+  "La Paz": ["La Paz", "Aguanqueterique", "Cabañas", "Cane", "Chinacla", "Guajiquiro", "Lauterique", "Marcala", "Mercedes de Oriente", "Opatoro", "San Antonio del Norte", "San José", "San Juan", "San Pedro de Tutule", "Santa Ana", "Santa Elena", "Santa María", "Santiago de Puringla", "Yarula"],
+  "Lempira": ["Gracias", "Belén", "Candelaria", "Cololaca", "Erandique", "Gualcince", "Guarita", "La Campa", "La Iguala", "Las Flores", "La Unión", "La Virtud", "Lepaera", "Mapulaca", "Piraera", "San Andrés", "San Francisco", "San Juan Guarita", "San Manuel Colohete", "San Rafael", "San Sebastián", "Santa Cruz", "Talgua", "Tambla", "Tomalá", "Valladolid", "Virginia", "San Marcos de Caiquín"],
+  "Ocotepeque": ["Ocotepeque", "Belén Gualcho", "Concepción", "Dolores Merendón", "Fraternidad", "La Encarnación", "La Labor", "Lucerna", "Mercedes", "San Fernando", "San Francisco del Valle", "San Jorge", "San Marcos", "Santa Fe", "Sensenti", "Sinuapa"],
+  "Olancho": ["Juticalpa", "Campamento", "Catacamas", "Concordia", "Dulce Nombre de Culmí", "El Rosario", "Esquipulas del Norte", "Gualaco", "Guarizama", "Guata", "Guayape", "Jano", "La Unión", "Mangulile", "Manto", "Salamá", "San Esteban", "San Francisco de Becerra", "San Francisco de la Paz", "Santa María del Real", "Silca", "Yocón", "Patuca"],
+  "Santa Bárbara": ["Santa Bárbara", "Arada", "Atima", "Azacualpa", "Ceguaca", "Concepción del Norte", "Concepción del Sur", "Chinda", "El Níspero", "Gualala", "Ilama", "Las Vegas", "Macuelizo", "Naranjito", "Nuevo Celilac", "Nueva Frontera", "Petoa", "Protección", "Quimistán", "San Francisco de Ojuera", "San José de las Colinas", "San Luis", "San Marcos", "San Nicolás", "San Pedro Zacapa", "San Vicente Centenario", "Santa Rita", "Trinidad"],
+  "Valle": ["Nacaome", "Alianza", "Amapala", "Aramecina", "Caridad", "Goascorán", "Langue", "San Francisco de Coray", "San Lorenzo"],
+  "Yoro": ["Yoro", "Arenal", "El Negrito", "El Progreso", "Jocón", "Morazán", "Olanchito", "Santa Rita", "Sulaco", "Victoria", "Yorito"],};
+const USA_GEOGRAFIA_HN: Record<PaisCode, boolean> = { HN: true, LV: true, SV: false, NI: false };
+
+// Une la lista fija con lo que ya existe en la base, sin repetir
+function unir(...listas: (string[] | undefined)[]) {
+  const vistos = new Map<string, string>();
+  for (const l of listas) for (const v of l ?? []) {
+    const k = v.trim().toLowerCase();
+    if (k && !vistos.has(k)) vistos.set(k, v.trim());
+  }
+  return [...vistos.values()];
+}
+
+/* ================= Tipos de la API ================= */
+type Area = { id_area: number; name: string };
+type Departamento = { id_department: number; id_area: number; name: string };
+type Posicion = { position_id: number; id_department: number | null; name_position: string; status_position: number | boolean | null };
+type Jefe = { id_usuario: number; pais: string; nombre: string; correo: string | null; puesto: string | null; departamento: string | null; a_cargo: number; valor: string };
+type DatosIngreso = {
+  ultimo: { codigo: string; nombre: string | null; maximo: string } | null;
+  sugerido: string | null;
+  jefes: Jefe[];
+  valores: Partial<Record<"head_office" | "bank" | "category" | "workday", string[]>>;
+};
+
+async function pedir<T>(url: string): Promise<T> {
+  const r = await fetch(url);
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(d?.mensaje ?? d?.error ?? `Error ${r.status}`);
+  return d as T;
+}
 
 // Nombres = columnas de [user].usuarios_regional
 const VACIO = {
   cod_user: "", name: "", email: "", identification: "", tax_number: "", social_security_number: "",
   date_of_birth: "", marital_status: "", genero: "",
   admission_date: "", contract_date: "", contract_type: "", organization: "", head_office: "",
-  area: "", department: "", position: "", immediate_boss: "", area_correo: "", category: "", workday: "",
+  id_area: "", area: "", id_department: "", department: "", id_position: "", position: "",
+  immediate_boss: "", area_correo: "", category: "", workday: "",
   bank: "", bankaccount: "", department_geographic: "", municipality: "", city: "", neighborhood: "", address: "",
   type_of_vehicle: "", license_number: "", fuel_type: "", insure_date: "",
   overtime_work: false, homeoffice: false, sure: false,
@@ -75,10 +141,10 @@ const PASOS: Paso[] = [
 ];
 
 const claseInput =
-  "w-full rounded-xl border border-transparent bg-slate-100/80 py-3 pr-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:bg-slate-100 focus:border-loto-azul focus:bg-white focus:ring-4 focus:ring-loto-azul/10";
+  "w-full rounded-xl border border-transparent bg-slate-100/80 py-3 pr-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:bg-slate-100 focus:border-loto-azul focus:bg-white focus:ring-4 focus:ring-loto-azul/10 disabled:cursor-not-allowed disabled:opacity-60";
 
-function Campo({ id, label, obligatorio, error, icon: Icon, ancho, children }: {
-  id: string; label: string; obligatorio?: boolean; error?: string; icon?: LucideIcon; ancho?: boolean; children: ReactNode;
+function Campo({ id, label, obligatorio, error, icon: Icon, ancho, ayuda, children }: {
+  id: string; label: string; obligatorio?: boolean; error?: string; icon?: LucideIcon; ancho?: boolean; ayuda?: ReactNode; children: ReactNode;
 }) {
   return (
     <div className={ancho ? "sm:col-span-2" : ""}>
@@ -86,18 +152,115 @@ function Campo({ id, label, obligatorio, error, icon: Icon, ancho, children }: {
         {label} {obligatorio && <span className="text-loto-naranja-oscuro">*</span>}
       </label>
       <div className="relative">
-        {Icon && <Icon size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />}
+        {Icon && <Icon size={17} className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-slate-400" />}
         {children}
       </div>
-      {error && (
+      {error ? (
         <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-red-600">
           <AlertTriangle size={12} /> {error}
         </p>
+      ) : ayuda}
+    </div>
+  );
+}
+
+/* ================= Selector de jefe con buscador ================= */
+function SelectorJefe({ jefes, valorId, cargando, error, onElegir, onLimpiar }: {
+  jefes: Jefe[]; valorId: number | null; cargando: boolean; error?: boolean;
+  onElegir: (j: Jefe) => void; onLimpiar: () => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [activo, setActivo] = useState(0);
+  const caja = useRef<HTMLDivElement>(null);
+  const elegido = jefes.find((j) => j.id_usuario === valorId) ?? null;
+
+  const filtrados = useMemo(() => {
+    const t = busca.trim().toLowerCase();
+    if (!t) return jefes;
+    return jefes.filter((j) => [j.nombre, j.correo, j.puesto, j.departamento].some((v) => (v ?? "").toLowerCase().includes(t)));
+  }, [jefes, busca]);
+
+  useEffect(() => {
+    const fuera = (e: MouseEvent) => { if (caja.current && !caja.current.contains(e.target as Node)) setAbierto(false); };
+    document.addEventListener("mousedown", fuera);
+    return () => document.removeEventListener("mousedown", fuera);
+  }, []);
+
+  function elegir(j: Jefe) { onElegir(j); setAbierto(false); setBusca(""); }
+
+  function teclas(e: KeyboardEvent) {
+    if (e.key === "ArrowDown") { e.preventDefault(); setAbierto(true); setActivo((a) => Math.min(a + 1, filtrados.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActivo((a) => Math.max(a - 1, 0)); }
+    else if (e.key === "Enter" && abierto && filtrados[activo]) { e.preventDefault(); elegir(filtrados[activo]); }
+    else if (e.key === "Escape") setAbierto(false);
+  }
+
+  const iniciales = (n: string) => n.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+
+  return (
+    <div ref={caja} className="relative">
+      <Users size={17} className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
+      <input
+        id="immediate_boss"
+        role="combobox"
+        aria-expanded={abierto}
+        aria-controls="lista-jefes"
+        aria-autocomplete="list"
+        autoComplete="off"
+        disabled={cargando}
+        value={abierto ? busca : elegido?.nombre ?? ""}
+        placeholder={cargando ? "Cargando jefes…" : elegido ? elegido.nombre : "Buscar jefe por nombre, puesto o correo…"}
+        onFocus={() => { setAbierto(true); setActivo(0); }}
+        onChange={(e) => { setBusca(e.target.value); setAbierto(true); setActivo(0); }}
+        onKeyDown={teclas}
+        className={`${claseInput} pl-10 pr-16 ${error ? "border-red-400 bg-red-50/50" : ""}`}
+      />
+      <div className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-1">
+        {elegido && !abierto && (
+          <button type="button" onClick={onLimpiar} aria-label="Quitar jefe" className="rounded-md p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-600">
+            <X size={14} />
+          </button>
+        )}
+        {cargando ? <Loader2 size={16} className="animate-spin text-slate-400" /> : <ChevronDown size={16} className="text-slate-400" />}
+      </div>
+
+      {abierto && !cargando && (
+        <ul id="lista-jefes" role="listbox" className="absolute z-30 mt-2 max-h-72 w-full overflow-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl shadow-slate-900/10 animate-aparecer">
+          {filtrados.length === 0 ? (
+            <li className="px-3 py-6 text-center text-sm text-slate-400">
+              {jefes.length ? "Nadie coincide con la búsqueda" : "No se encontraron colaboradores con personal a cargo en este país"}
+            </li>
+          ) : filtrados.map((j, i) => {
+            const sel = j.id_usuario === valorId;
+            return (
+              <li
+                key={j.id_usuario} role="option" aria-selected={sel}
+                onMouseDown={(e) => { e.preventDefault(); elegir(j); }}
+                onMouseEnter={() => setActivo(i)}
+                className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 transition ${i === activo ? "bg-loto-azul-claro" : ""}`}
+              >
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-xs font-bold ${sel ? "bg-loto-azul text-white" : "bg-gradient-to-br from-loto-naranja to-loto-naranja-oscuro text-white"}`}>
+                  {iniciales(j.nombre)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-slate-800">{j.nombre}</span>
+                  <span className="block truncate text-xs text-slate-500">{[j.puesto, j.departamento].filter(Boolean).join(" · ") || j.correo || "—"}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500" title="Personas a cargo">
+                  {j.a_cargo} a cargo
+                </span>
+                {sel && <Check size={16} className="shrink-0 text-loto-azul" />}
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
 }
 
+/* ================= Pantalla ================= */
 export default function NuevoIngreso() {
   const { pais } = usePais();
   const [f, setF] = useState<Formulario>(VACIO);
@@ -107,17 +270,89 @@ export default function NuevoIngreso() {
   const [guardando, setGuardando] = useState(false);
   const [errorGuardar, setErrorGuardar] = useState("");
   const [registrado, setRegistrado] = useState<{ id: number; nombre: string } | null>(null);
+  const [jefeId, setJefeId] = useState<number | null>(null);
   const doc = DOCUMENTOS[pais];
+  const codigoEstructura = CODIGO_PAIS[pais];
+
+  // Catálogos del país seleccionado
+  const [areas, setAreas] = useState<Area[]>([]);
+  const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
+  const [posiciones, setPosiciones] = useState<Posicion[]>([]);
+  const [datos, setDatos] = useState<DatosIngreso | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [errorCatalogos, setErrorCatalogos] = useState("");
+
+  useEffect(() => {
+    let vigente = true;
+    setCargando(true);
+    setErrorCatalogos("");
+    setF(VACIO);
+    setJefeId(null);
+    setErrores({});
+    Promise.all([
+      pedir<Area[]>(`${API}/areas?pais=${codigoEstructura}`),
+      pedir<Departamento[]>(`${API}/departamentos?pais=${codigoEstructura}`),
+      pedir<Posicion[]>(`${API}/posiciones?pais=${codigoEstructura}`).catch(() => [] as Posicion[]),
+      pedir<DatosIngreso>(`${API_URL}/datos?pais=${codigoEstructura}`).catch(() => null),
+    ])
+      .then(([a, d, p, x]) => {
+        if (!vigente) return;
+        setAreas(a); setDepartamentos(d); setPosiciones(p); setDatos(x);
+        if (!x) setErrorCatalogos("No se pudo cargar el último código ni los jefes. Revisa que el servidor esté actualizado.");
+      })
+      .catch((e) => vigente && setErrorCatalogos(e instanceof Error ? e.message : "No se pudieron cargar las listas."))
+      .finally(() => vigente && setCargando(false));
+    return () => { vigente = false; };
+  }, [codigoEstructura]);
+
+  const idArea = f.id_area ? Number(f.id_area) : null;
+  const idDepto = f.id_department ? Number(f.id_department) : null;
+  const deptosDelArea = useMemo(() => departamentos.filter((d) => d.id_area === idArea), [departamentos, idArea]);
+  const posDelDepto = useMemo(
+    () => posiciones.filter((p) => p.id_department === idDepto && (p.status_position === null || Number(p.status_position) === 1)),
+    [posiciones, idDepto]
+  );
+  const oficinas = useMemo(() => unir(OFICINAS[pais], datos?.valores.head_office).sort((a, b) => a.localeCompare(b, "es")), [pais, datos]);
+  const bancos = useMemo(() => unir(BANCOS[pais], datos?.valores.bank), [pais, datos]);
+  const jornadas = useMemo(() => unir(JORNADAS, datos?.valores.workday), [datos]);
+  const geografiaHN = USA_GEOGRAFIA_HN[pais];
+  const municipios = geografiaHN ? HONDURAS[f.department_geographic] ?? [] : [];
 
   const set = <K extends keyof Formulario>(k: K, v: Formulario[K]) => {
     setF((p) => ({ ...p, [k]: v }));
     setErrores((e) => ({ ...e, [k]: undefined }));
   };
+  const limpiarError = (...ks: CampoTexto[]) => setErrores((e) => { const n = { ...e }; ks.forEach((k) => delete n[k]); return n; });
+
+  function elegirArea(id: string) {
+    const a = areas.find((x) => String(x.id_area) === id);
+    setF((p) => ({ ...p, id_area: id, area: a?.name ?? "", id_department: "", department: "", id_position: "", position: "" }));
+    limpiarError("area");
+  }
+  function elegirDepto(id: string) {
+    const d = departamentos.find((x) => String(x.id_department) === id);
+    setF((p) => ({ ...p, id_department: id, department: d?.name ?? "", id_position: "", position: "" }));
+    limpiarError("department");
+  }
+  function elegirPosicion(id: string) {
+    const p = posiciones.find((x) => String(x.position_id) === id);
+    setF((v) => ({ ...v, id_position: id, position: p?.name_position ?? "" }));
+    limpiarError("position");
+  }
+  function elegirJefe(j: Jefe) {
+    setJefeId(j.id_usuario);
+    setF((p) => ({ ...p, immediate_boss: j.valor, area_correo: j.correo ?? "" }));
+    limpiarError("immediate_boss");
+  }
+  function quitarJefe() {
+    setJefeId(null);
+    setF((p) => ({ ...p, immediate_boss: "", area_correo: "" }));
+  }
 
   const pad = (icon?: LucideIcon) => (icon ? "pl-10" : "pl-4");
 
-  const texto = (k: CampoTexto, label: string, o: { tipo?: string; icon?: LucideIcon; obligatorio?: boolean; ancho?: boolean; placeholder?: string } = {}) => (
-    <Campo id={k} label={label} obligatorio={o.obligatorio} error={errores[k]} icon={o.icon} ancho={o.ancho}>
+  const texto = (k: CampoTexto, label: string, o: { tipo?: string; icon?: LucideIcon; obligatorio?: boolean; ancho?: boolean; placeholder?: string; ayuda?: ReactNode } = {}) => (
+    <Campo id={k} label={label} obligatorio={o.obligatorio} error={errores[k]} icon={o.icon} ancho={o.ancho} ayuda={o.ayuda}>
       <input
         id={k} type={o.tipo ?? "text"} value={f[k]} placeholder={o.placeholder}
         onChange={(e) => set(k, e.target.value)}
@@ -126,15 +361,29 @@ export default function NuevoIngreso() {
     </Campo>
   );
 
-  const lista = (k: CampoTexto, label: string, opciones: string[], o: { icon?: LucideIcon; obligatorio?: boolean } = {}) => (
-    <Campo id={k} label={label} obligatorio={o.obligatorio} error={errores[k]} icon={o.icon}>
-      <select id={k} value={f[k]} onChange={(e) => set(k, e.target.value)} className={`${claseInput} ${pad(o.icon)} appearance-none pr-10`}>
-        <option value="">Seleccionar…</option>
-        {opciones.map((op) => <option key={op} value={op}>{op}</option>)}
-      </select>
-      <ChevronDown size={16} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-    </Campo>
-  );
+  // Lista desplegable. "valor" y "alCambiar" permiten guardar ids en lugar del texto.
+  const lista = (
+    k: CampoTexto, label: string, opciones: { valor: string; texto: string }[] | string[],
+    o: { icon?: LucideIcon; obligatorio?: boolean; valor?: string; alCambiar?: (v: string) => void; deshabilitado?: boolean; vacio?: string; ayuda?: ReactNode } = {}
+  ) => {
+    const ops = (opciones as (string | { valor: string; texto: string })[]).map((x) => (typeof x === "string" ? { valor: x, texto: x } : x));
+    const valor = o.valor ?? f[k];
+    // Si el valor guardado no está en la lista, se agrega para no perderlo
+    if (valor && !ops.some((x) => x.valor === valor)) ops.unshift({ valor, texto: String(valor) });
+    return (
+      <Campo id={k} label={label} obligatorio={o.obligatorio} error={errores[k]} icon={o.icon} ayuda={o.ayuda}>
+        <select
+          id={k} value={valor} disabled={o.deshabilitado}
+          onChange={(e) => (o.alCambiar ? o.alCambiar(e.target.value) : set(k, e.target.value))}
+          className={`${claseInput} ${pad(o.icon)} appearance-none pr-10 ${errores[k] ? "border-red-400 bg-red-50/50" : ""}`}
+        >
+          <option value="">{o.vacio ?? "Seleccionar…"}</option>
+          {ops.map((op) => <option key={op.valor} value={op.valor}>{op.texto}</option>)}
+        </select>
+        <ChevronDown size={16} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+      </Campo>
+    );
+  };
 
   const beneficio = (k: CampoSiNo, label: string, Icon: LucideIcon) => (
     <button
@@ -194,7 +443,7 @@ export default function NuevoIngreso() {
         body: JSON.stringify({ ...f, pais: CODIGO_PAIS[pais], creado_por: CREADO_POR }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(data.error ?? `Error ${resp.status}`);
+      if (!resp.ok) throw new Error(data.error ?? data.mensaje ?? `Error ${resp.status}`);
       setRegistrado({ id: data.id_usuario, nombre: f.name });
     } catch (err) {
       setErrorGuardar(err instanceof Error ? err.message : "Error desconocido");
@@ -204,7 +453,9 @@ export default function NuevoIngreso() {
   }
 
   function nuevoRegistro() {
-    setF(VACIO); setPaso(0); setMaxPaso(0); setErrores({}); setErrorGuardar(""); setRegistrado(null);
+    setF(VACIO); setJefeId(null); setPaso(0); setMaxPaso(0); setErrores({}); setErrorGuardar(""); setRegistrado(null);
+    // Se vuelve a pedir el último código para que la sugerencia esté al día
+    pedir<DatosIngreso>(`${API_URL}/datos?pais=${codigoEstructura}`).then(setDatos).catch(() => {});
   }
 
   // ===== Pantalla de éxito =====
@@ -233,10 +484,33 @@ export default function NuevoIngreso() {
 
   const iniciales = f.name.trim() ? f.name.trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase() : "?";
   const progreso = Math.round((paso / (PASOS.length - 1)) * 100);
+  const jefe = datos?.jefes.find((j) => j.id_usuario === jefeId) ?? null;
+
+  // Sugerencia de código (debajo del campo)
+  const ayudaCodigo = cargando ? (
+    <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400"><Loader2 size={12} className="animate-spin" /> Buscando el último código…</p>
+  ) : datos?.ultimo ? (
+    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-gradient-to-r from-loto-azul-claro to-white px-3 py-2 text-xs ring-1 ring-loto-azul/10">
+      <Sparkles size={14} className="text-loto-naranja" />
+      <span className="text-slate-600">
+        Último en {PAISES[pais].nombre}: <strong className="text-slate-800">{datos.ultimo.codigo}</strong>
+        {datos.ultimo.nombre && <span className="text-slate-400"> · {datos.ultimo.nombre}</span>}
+        {datos.ultimo.maximo !== datos.ultimo.codigo && <> · Mayor: <strong className="text-slate-800">{datos.ultimo.maximo}</strong></>}
+      </span>
+      {datos.sugerido && f.cod_user !== datos.sugerido && (
+        <button type="button" onClick={() => set("cod_user", datos.sugerido!)}
+          className="ml-auto rounded-lg bg-loto-azul px-2.5 py-1 font-semibold text-white shadow-sm transition hover:bg-loto-azul-oscuro">
+          Usar {datos.sugerido}
+        </button>
+      )}
+    </div>
+  ) : (
+    <p className="mt-2 text-xs text-slate-400">Aún no hay códigos registrados en {PAISES[pais].nombre}.</p>
+  );
 
   const resumen: [string, [string, string][]][] = [
     ["Colaborador", [["Código", f.cod_user], ["Nombre", f.name], ["Correo", f.email], [doc.id, f.identification], [doc.fiscal, f.tax_number], [doc.social, f.social_security_number], ["Nacimiento", f.date_of_birth], ["Estado civil", f.marital_status], ["Género", f.genero]]],
-    ["Puesto", [["Ingreso", f.admission_date], ["Contratación", f.contract_date], ["Contrato", f.contract_type], ["Organización", f.organization], ["Oficina", f.head_office], ["Área", f.area], ["Departamento", f.department], ["Puesto", f.position], ["Jefe", f.immediate_boss], ["Correo jefe/área", f.area_correo], ["Categoría", f.category], ["Jornada", f.workday]]],
+    ["Puesto", [["Ingreso", f.admission_date], ["Contratación", f.contract_date], ["Contrato", f.contract_type], ["Organización", f.organization], ["Oficina", f.head_office], ["Área", f.area], ["Departamento", f.department], ["Puesto", f.position], ["Jefe", jefe?.nombre ?? f.immediate_boss], ["Correo del jefe", f.area_correo], ["Categoría", f.category], ["Jornada", f.workday]]],
     ["Pago y residencia", [["Banco", f.bank], ["Cuenta", f.bankaccount], ["Depto.", f.department_geographic], ["Municipio", f.municipality], ["Ciudad", f.city], ["Colonia", f.neighborhood], ["Dirección", f.address]]],
     ["Beneficios", [["Horas extra", f.overtime_work ? "Sí" : "No"], ["Home office", f.homeoffice ? "Sí" : "No"], ["Seguro vehículo", f.sure ? "Sí" : "No"], ["Vehículo", f.type_of_vehicle], ["Licencia", f.license_number], ["Combustible", f.fuel_type], ["Venc. seguro", f.insure_date]]],
   ];
@@ -265,6 +539,8 @@ export default function NuevoIngreso() {
           <div className="relative mt-5 grid grid-cols-2 gap-3 border-t border-white/15 pt-4 text-xs">
             <div><p className="text-blue-200">Código</p><p className="mt-0.5 font-semibold">{f.cod_user || "—"}</p></div>
             <div><p className="text-blue-200">Área</p><p className="mt-0.5 truncate font-semibold">{f.area || "—"}</p></div>
+            <div><p className="text-blue-200">Departamento</p><p className="mt-0.5 truncate font-semibold">{f.department || "—"}</p></div>
+            <div><p className="text-blue-200">Jefe</p><p className="mt-0.5 truncate font-semibold">{jefe?.nombre || "—"}</p></div>
           </div>
         </div>
 
@@ -321,10 +597,16 @@ export default function NuevoIngreso() {
           </div>
         </header>
 
+        {errorCatalogos && (
+          <div role="alert" className="mx-8 mt-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+            <AlertTriangle size={18} className="shrink-0" /> {errorCatalogos}
+          </div>
+        )}
+
         <div className="flex-1 px-8 py-7">
           {paso === 0 && (
             <div className="grid gap-5 sm:grid-cols-2">
-              {texto("cod_user", "Código de empleado", { icon: Hash, obligatorio: true })}
+              {texto("cod_user", "Código de empleado", { icon: Hash, obligatorio: true, placeholder: datos?.sugerido ? `Sugerido: ${datos.sugerido}` : undefined, ayuda: ayudaCodigo })}
               {texto("name", "Nombre completo", { icon: User, obligatorio: true })}
               {texto("email", "Correo electrónico", { tipo: "email", icon: Mail, obligatorio: true, placeholder: "nombre@loto.hn" })}
               {texto("identification", doc.id, { icon: Fingerprint, obligatorio: true })}
@@ -337,28 +619,94 @@ export default function NuevoIngreso() {
           )}
 
           {paso === 1 && (
-            <div className="grid gap-5 sm:grid-cols-2">
-              {texto("admission_date", "Fecha de ingreso", { tipo: "date", icon: Calendar, obligatorio: true })}
-              {texto("contract_date", "Fecha de contratación", { tipo: "date", icon: Calendar })}
-              {lista("contract_type", "Tipo de contrato", TIPOS_CONTRATO)}
-              {lista("organization", "Organización", ORGANIZACIONES, { icon: Building2 })}
-              {texto("area", "Área", { obligatorio: true })}
-              {texto("department", "Departamento", { obligatorio: true })}
-              {texto("position", "Puesto", { icon: Briefcase, obligatorio: true })}
-              {texto("immediate_boss", "Jefe inmediato", { icon: User, obligatorio: true })}
-              {texto("area_correo", "Correo del jefe / área", { tipo: "email", icon: Mail })}
-              {lista("head_office", "Oficina", OFICINAS[pais], { icon: MapPin })}
-              {texto("category", "Categoría")}
-              {texto("workday", "Jornada", { icon: Clock })}
+            <div className="space-y-7">
+              {/* Ubicación en la estructura */}
+              <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-5">
+                <p className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-700">
+                  <Layers size={16} className="text-loto-naranja" /> Ubicación en la estructura
+                  {cargando && <Loader2 size={14} className="animate-spin text-slate-400" />}
+                </p>
+                <div className="grid gap-5 sm:grid-cols-3">
+                  {lista("area", "Área", areas.map((a) => ({ valor: String(a.id_area), texto: a.name })), {
+                    icon: Layers, obligatorio: true, valor: f.id_area, alCambiar: elegirArea, deshabilitado: cargando,
+                    vacio: cargando ? "Cargando…" : areas.length ? "Seleccionar área…" : "No hay áreas en este país",
+                  })}
+                  {lista("department", "Departamento", deptosDelArea.map((d) => ({ valor: String(d.id_department), texto: d.name })), {
+                    icon: Building2, obligatorio: true, valor: f.id_department, alCambiar: elegirDepto, deshabilitado: !f.id_area,
+                    vacio: !f.id_area ? "Primero elige el área" : deptosDelArea.length ? "Seleccionar departamento…" : "Esta área no tiene departamentos",
+                  })}
+                  {lista("position", "Puesto", posDelDepto.map((p) => ({ valor: String(p.position_id), texto: p.name_position })), {
+                    icon: Briefcase, obligatorio: true, valor: f.id_position, alCambiar: elegirPosicion, deshabilitado: !f.id_department,
+                    vacio: !f.id_department ? "Primero elige el departamento" : posDelDepto.length ? "Seleccionar puesto…" : "Sin posiciones: agrégalas en Estructura",
+                  })}
+                </div>
+              </div>
+
+              {/* Jefe */}
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Campo id="immediate_boss" label="Jefe inmediato" obligatorio error={errores.immediate_boss}
+                  ayuda={<p className="mt-1.5 text-xs text-slate-400">Solo aparecen colaboradores con personal a cargo.</p>}>
+                  <SelectorJefe jefes={datos?.jefes ?? []} valorId={jefeId} cargando={cargando} error={!!errores.immediate_boss} onElegir={elegirJefe} onLimpiar={quitarJefe} />
+                </Campo>
+                <Campo id="area_correo" label="Correo del jefe" icon={Mail}
+                  ayuda={jefe ? <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-emerald-600"><CheckCircle2 size={12} /> Tomado del jefe seleccionado</p> : undefined}>
+                  <input id="area_correo" type="email" value={f.area_correo} readOnly={!!jefe}
+                    placeholder="Se llena al elegir el jefe"
+                    onChange={(e) => set("area_correo", e.target.value)}
+                    className={`${claseInput} pl-10 ${jefe ? "bg-emerald-50/60 text-emerald-900" : ""}`} />
+                </Campo>
+              </div>
+
+              <div className="grid gap-5 sm:grid-cols-2">
+                {texto("admission_date", "Fecha de ingreso", { tipo: "date", icon: Calendar, obligatorio: true })}
+                {texto("contract_date", "Fecha de contratación", { tipo: "date", icon: Calendar })}
+                {lista("contract_type", "Tipo de contrato", TIPOS_CONTRATO)}
+                {lista("organization", "Organización", ORGANIZACIONES, { icon: Building2 })}
+                {lista("head_office", "Oficina", oficinas, { icon: MapPin })}
+                {lista("workday", "Jornada", jornadas, { icon: Clock })}
+              </div>
+
+              {/* Categoría */}
+              <div>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Categoría</p>
+                <div role="radiogroup" aria-label="Categoría" className="grid grid-cols-4 gap-3">
+                  {CATEGORIAS.map((c) => {
+                    const sel = f.category === c;
+                    return (
+                      <button key={c} type="button" role="radio" aria-checked={sel} onClick={() => set("category", sel ? "" : c)}
+                        className={`flex items-center justify-center gap-2 rounded-2xl border-2 py-3 text-lg font-extrabold transition ${
+                          sel ? "border-loto-naranja bg-gradient-to-br from-loto-naranja to-loto-naranja-oscuro text-white shadow-lg shadow-loto-naranja/30" : "border-slate-200 bg-white text-slate-500 hover:border-loto-naranja/50 hover:text-loto-naranja-oscuro"
+                        }`}>
+                        <Award size={18} /> {c}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
           {paso === 2 && (
             <div className="grid gap-5 sm:grid-cols-2">
-              {lista("bank", "Banco", BANCOS[pais], { icon: Landmark })}
+              {lista("bank", "Banco", bancos, { icon: Landmark })}
               {texto("bankaccount", "Cuenta bancaria", { icon: Hash })}
-              {texto("department_geographic", "Departamento de residencia", { icon: MapPin })}
-              {texto("municipality", "Municipio", { icon: MapPin })}
+              {geografiaHN ? (
+                <>
+                  {lista("department_geographic", "Departamento de residencia", Object.keys(HONDURAS), {
+                    icon: MapPin,
+                    alCambiar: (v) => setF((p) => ({ ...p, department_geographic: v, municipality: "" })),
+                  })}
+                  {lista("municipality", "Municipio", municipios, {
+                    icon: MapPin, deshabilitado: !f.department_geographic,
+                    vacio: f.department_geographic ? `Seleccionar municipio (${municipios.length})…` : "Primero elige el departamento",
+                  })}
+                </>
+              ) : (
+                <>
+                  {texto("department_geographic", "Departamento de residencia", { icon: MapPin })}
+                  {texto("municipality", "Municipio", { icon: MapPin })}
+                </>
+              )}
               {texto("city", "Ciudad")}
               {texto("neighborhood", "Colonia / Barrio")}
               <Campo id="address" label="Dirección" ancho>
@@ -425,7 +773,7 @@ export default function NuevoIngreso() {
           ) : (
             <button type="submit" disabled={guardando}
               className="flex items-center gap-2 rounded-xl bg-loto-naranja px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-loto-naranja/30 transition hover:-translate-y-0.5 hover:bg-loto-naranja-oscuro disabled:opacity-60">
-              <Save size={18} /> {guardando ? "Guardando…" : "Guardar colaborador"}
+              {guardando ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} {guardando ? "Guardando…" : "Guardar colaborador"}
             </button>
           )}
         </footer>
