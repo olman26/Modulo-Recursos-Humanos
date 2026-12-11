@@ -23,7 +23,7 @@ import { usePais } from "./PaisContext";
 const API_URL = import.meta.env.DEV ? "http://localhost:3002/api" : "/api";
 const USUARIO = "omartinez@loto.hn";
 
-const CODIGO_PAIS = { HN: "HN", SV: "SV", NI: "NIC", LV: "LV" } as const;
+const CODIGO_PAIS = { HN: "HN", SV: "SV", NI: "NI", LV: "LV" } as const;
 const NOMBRE_PAIS = { HN: "Honduras", SV: "El Salvador", NI: "Nicaragua", LV: "Loveo" } as const;
 
 /* ================= Tipos ================= */
