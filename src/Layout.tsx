@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { UserPlus, Users, FileClock, Network, LogOut, Menu, X, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { UserPlus, Users, Network, LogOut, Menu, X, ChevronsLeft, ChevronsRight } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { PAISES, usePais } from "./PaisContext";
 import Bandera from "./Bandera";
@@ -11,7 +11,6 @@ const CARGO = "Desarrollo";
 const MENU: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/nuevo-ingreso", label: "Nuevo Ingreso", icon: UserPlus },
   { to: "/empleados", label: "Consulta de Empleados", icon: Users },
-  { to: "/horas-extra", label: "Reporte Horas Extra", icon: FileClock },
   { to: "/estructura", label: "Estructura Organizacional", icon: Network },
 ];
 
