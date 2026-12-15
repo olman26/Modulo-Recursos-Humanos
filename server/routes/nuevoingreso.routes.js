@@ -121,22 +121,25 @@ router.get("/datos", async (req, res) => {
     const pool = await getPool();
     const respuesta = { ultimo: null, sugerido: null, jefes: [], valores: {} };
 
-    // 1) Último código del país (se ignoran códigos de relleno como 9999999999)
+    // 1) Código sugerido: el siguiente al ÚLTIMO colaborador registrado (por fecha de creación),
+    //    no al número más alto. Así los códigos especiales (5000, 7000, 10000...) no lo desordenan.
     if (m.mapa.cod_user) {
       const cod = `TRY_CAST(CAST(${q(m.mapa.cod_user.name)} AS NVARCHAR(50)) AS BIGINT)`;
       const nombre = m.mapa.name ? q(m.mapa.name.name) : "NULL";
+      const orden = m.creado ? `${q(m.creado.name)} DESC, id_usuario DESC` : "id_usuario DESC";
       const r = await pool.request().input("pais", sql.NVarChar(5), pais).query(`
-        WITH c AS (
-          SELECT ${cod} AS codigo, ${nombre} AS nombre, id_usuario FROM ${TABLA}
-          WHERE pais = @pais AND ${cod} BETWEEN 1 AND 99999999
-        )
-        SELECT (SELECT MAX(codigo) FROM c) AS maximo,
-               (SELECT TOP 1 codigo FROM c ORDER BY id_usuario DESC) AS ultimo,
-               (SELECT TOP 1 nombre FROM c ORDER BY id_usuario DESC) AS ultimo_nombre;`);
-      const x = r.recordset[0];
-      if (x?.maximo != null) {
-        respuesta.ultimo = { codigo: String(x.ultimo), nombre: x.ultimo_nombre, maximo: String(x.maximo) };
-        respuesta.sugerido = String(Number(x.maximo) + 1);
+        SELECT ${cod} AS codigo, ${nombre} AS nombre FROM ${TABLA}
+        WHERE pais = @pais AND ${cod} BETWEEN 1 AND 99999999
+        ORDER BY ${orden};`);
+      const filas = r.recordset;
+      if (filas.length) {
+        const usados = new Set(filas.map((f) => Number(f.codigo)));
+        const ultimo = filas[0];
+        let siguiente = Number(ultimo.codigo) + 1;
+        while (usados.has(siguiente)) siguiente++;
+        const maximo = Math.max(...usados);
+        respuesta.ultimo = { codigo: String(ultimo.codigo), nombre: ultimo.nombre, maximo: String(maximo) };
+        respuesta.sugerido = String(siguiente);
       }
     }
 
