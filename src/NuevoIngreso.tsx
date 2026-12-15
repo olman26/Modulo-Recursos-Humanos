@@ -39,8 +39,13 @@ const OFICINAS_HN = [
 const OFICINAS: Record<PaisCode, string[]> = {
   HN: OFICINAS_HN,
   LV: OFICINAS_HN,
-  SV: ["Oficina San Salvador", "Oficina Santa Ana"],
-  NI: ["Oficina Managua", "Oficina León"],
+  SV: ["Oficina Central 1", "Oficina Central 2", "Oficina Central 3"],
+  NI: [
+    "Managua", "Loto Centro Santo Domingo", "Loto Centro Granada", "Loto Centro Masaya",
+    "Loto Centro Tipitapa", "Loto Centro Santa Ana", "Loto Centro Huembes", "Loto Centro Ivan Montenegro",
+    "Loto Centro Leon", "Loto Centro Bello Horizonte", "Loto Centro Rivas", "Lotocentro Oriental 1",
+    "Lotocentro Multicentro Las Americas",
+  ],
 };
 
 const BANCOS_HN = ["BANCO ATLANTIDA", "BANCO DE OCCIDENTE", "BAN PAIS", "BAC", "DAVIVIENDA", "FICOHSA", "LAFISE", "BANRURAL", "BANTRAB", "BANHCAFE"];
@@ -48,15 +53,27 @@ const BANCOS: Record<PaisCode, string[]> = {
   HN: BANCOS_HN,
   LV: BANCOS_HN,
   SV: ["Banco Agrícola", "Banco Cuscatlán", "BAC Credomatic", "Davivienda"],
-  NI: ["BANPRO", "LAFISE Bancentro", "BAC Credomatic", "Ficohsa Nicaragua"],
+  NI: ["LAFISE", "BAC", "BAMPRO", "FICOHSA", "AVANZ"],
 };
 
 const CATEGORIAS = ["A", "B", "C", "D"];
-const JORNADAS = ["Diurna", "Mixta", "Nocturna"];
+const JORNADAS_BASE = ["Diurna", "Mixta", "Nocturna"];
+const JORNADAS: Record<PaisCode, string[]> = {
+  HN: JORNADAS_BASE,
+  LV: JORNADAS_BASE,
+  SV: JORNADAS_BASE,
+  NI: ["Lunes-Viernes", "Lunes-Sábado"],
+};
 const TIPOS_CONTRATO = ["Contrato indefinido", "Contrato temporal", "Externo", "Pasantía/Práctica profesional"];
 const ESTADOS_CIVILES = ["Soltero/a", "Casado/a", "Unión Libre", "Divorciado/a", "Viudo/a"];
 const GENEROS = ["Femenino", "Masculino"];
-const ORGANIZACIONES = ["LOTO", "LOVEO", "Intercompany-CBN"];
+const ORGANIZACIONES_BASE = ["LOTO", "LOVEO", "Intercompany-CBN"];
+const ORGANIZACIONES: Record<PaisCode, string[]> = {
+  HN: ORGANIZACIONES_BASE,
+  LV: ORGANIZACIONES_BASE,
+  SV: ORGANIZACIONES_BASE,
+  NI: ["LOTO", "TENSA"],
+};
 const VEHICULOS = ["Turismo", "Camioneta", "Pick-up"];
 const COMBUSTIBLES = ["KM-Gasolina", "KM-Diesel"];
 
@@ -312,9 +329,13 @@ export default function NuevoIngreso() {
     () => posiciones.filter((p) => p.id_department === idDepto && (p.status_position === null || Number(p.status_position) === 1)),
     [posiciones, idDepto]
   );
-  const oficinas = useMemo(() => unir(OFICINAS[pais], datos?.valores.head_office).sort((a, b) => a.localeCompare(b, "es")), [pais, datos]);
-  const bancos = useMemo(() => unir(BANCOS[pais], datos?.valores.bank), [pais, datos]);
-  const jornadas = useMemo(() => unir(JORNADAS, datos?.valores.workday), [datos]);
+  // SV y NI: solo las listas oficiales. HN y LV: lista oficial + lo que ya existe en la base.
+  const soloOficial = pais === "SV" || pais === "NI";
+  const oficinas = useMemo(
+    () => (soloOficial ? OFICINAS[pais] : unir(OFICINAS[pais], datos?.valores.head_office).sort((a, b) => a.localeCompare(b, "es"))),
+    [pais, datos, soloOficial]);
+  const bancos = useMemo(() => (soloOficial ? BANCOS[pais] : unir(BANCOS[pais], datos?.valores.bank)), [pais, datos, soloOficial]);
+  const jornadas = useMemo(() => (pais === "NI" ? JORNADAS.NI : unir(JORNADAS[pais], datos?.valores.workday)), [pais, datos]);
   const geografiaHN = USA_GEOGRAFIA_HN[pais];
   const municipios = geografiaHN ? HONDURAS[f.department_geographic] ?? [] : [];
 
@@ -661,7 +682,7 @@ export default function NuevoIngreso() {
                 {texto("admission_date", "Fecha de ingreso", { tipo: "date", icon: Calendar, obligatorio: true })}
                 {texto("contract_date", "Fecha de contratación", { tipo: "date", icon: Calendar })}
                 {lista("contract_type", "Tipo de contrato", TIPOS_CONTRATO)}
-                {lista("organization", "Organización", ORGANIZACIONES, { icon: Building2 })}
+                {lista("organization", pais === "NI" ? "Grupo" : "Organización", ORGANIZACIONES[pais], { icon: Building2 })}
                 {lista("head_office", "Oficina", oficinas, { icon: MapPin })}
                 {lista("workday", "Jornada", jornadas, { icon: Clock })}
               </div>
