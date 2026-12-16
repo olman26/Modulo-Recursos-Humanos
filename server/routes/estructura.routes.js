@@ -4,6 +4,11 @@ import { getPool, sql } from "../db.js";
 const router = Router();
 
 const PAISES_VALIDOS = ["HN", "SV", "NIC", "LV"];
+// Nicaragua puede llegar como "NI" o "NIC": siempre se trabaja como "NIC"
+const leerPais = (v) => {
+  const p = texto(v).toUpperCase();
+  return p === "NI" ? "NIC" : p;
+};
 const MAX = 150;
 
 const texto = (v) => (typeof v === "string" ? v.trim() : "");
@@ -31,7 +36,7 @@ function validar(pais, name, usuario) {
 
 /* ===================== ÁREAS ===================== */
 router.get("/areas", async (req, res) => {
-  const pais = texto(req.query.pais);
+  const pais = leerPais(req.query.pais);
   if (!PAISES_VALIDOS.includes(pais)) return res.status(400).json({ mensaje: "País inválido." });
   try {
     const pool = await getPool();
@@ -39,7 +44,7 @@ router.get("/areas", async (req, res) => {
       SELECT a.id_area, a.pais, a.name, a.Created, a.CreatedBy, a.Modified, a.ModifiedBy,
              (SELECT COUNT(*) FROM [user].departments d WHERE d.id_area = a.id_area) AS total_departamentos
       FROM [user].areas a
-      WHERE a.pais = @pais
+      WHERE (a.pais = @pais OR (@pais = 'NIC' AND a.pais = 'NI'))
       ORDER BY a.name;`);
     res.json(r.recordset);
   } catch (err) {
@@ -48,7 +53,7 @@ router.get("/areas", async (req, res) => {
 });
 
 router.post("/areas", async (req, res) => {
-  const pais = texto(req.body?.pais);
+  const pais = leerPais(req.body?.pais);
   const name = texto(req.body?.name);
   const usuario = texto(req.body?.usuario);
   const error = validar(pais, name, usuario);
@@ -58,7 +63,7 @@ router.post("/areas", async (req, res) => {
     const existe = await pool.request()
       .input("pais", sql.VarChar(3), pais)
       .input("name", sql.NVarChar(MAX), name)
-      .query(`SELECT TOP 1 1 AS x FROM [user].areas WHERE pais = @pais AND name = @name;`);
+      .query(`SELECT TOP 1 1 AS x FROM [user].areas WHERE (pais = @pais OR (@pais = 'NIC' AND pais = 'NI')) AND name = @name;`);
     if (existe.recordset.length)
       return res.status(409).json({ mensaje: `Ya existe el área "${name}".` });
 
@@ -76,7 +81,7 @@ router.post("/areas", async (req, res) => {
 
 router.put("/areas/:id", async (req, res) => {
   const id = idValido(req.params.id);
-  const pais = texto(req.body?.pais);
+  const pais = leerPais(req.body?.pais);
   const name = texto(req.body?.name);
   const usuario = texto(req.body?.usuario);
   if (!id) return res.status(400).json({ mensaje: "Id inválido." });
@@ -88,7 +93,7 @@ router.put("/areas/:id", async (req, res) => {
       .input("id", sql.Int, id)
       .input("pais", sql.VarChar(3), pais)
       .input("name", sql.NVarChar(MAX), name)
-      .query(`SELECT TOP 1 1 AS x FROM [user].areas WHERE pais = @pais AND name = @name AND id_area <> @id;`);
+      .query(`SELECT TOP 1 1 AS x FROM [user].areas WHERE (pais = @pais OR (@pais = 'NIC' AND pais = 'NI')) AND name = @name AND id_area <> @id;`);
     if (existe.recordset.length)
       return res.status(409).json({ mensaje: `Ya existe el área "${name}".` });
 
@@ -98,7 +103,7 @@ router.put("/areas/:id", async (req, res) => {
       .input("name", sql.NVarChar(MAX), name)
       .input("usuario", sql.NVarChar(MAX), usuario)
       .query(`UPDATE [user].areas SET name = @name, Modified = SYSDATETIME(), ModifiedBy = @usuario
-              WHERE id_area = @id AND pais = @pais;`);
+              WHERE id_area = @id AND (pais = @pais OR (@pais = 'NIC' AND pais = 'NI'));`);
     if (!r.rowsAffected[0]) return res.status(404).json({ mensaje: "No se encontró el área." });
 
     // Mantener el nombre del área al día en las posiciones
@@ -114,7 +119,7 @@ router.put("/areas/:id", async (req, res) => {
 
 router.delete("/areas/:id", async (req, res) => {
   const id = idValido(req.params.id);
-  const pais = texto(req.query.pais);
+  const pais = leerPais(req.query.pais);
   if (!id || !PAISES_VALIDOS.includes(pais)) return res.status(400).json({ mensaje: "Datos inválidos." });
   try {
     const pool = await getPool();
@@ -130,7 +135,7 @@ router.delete("/areas/:id", async (req, res) => {
     const r = await pool.request()
       .input("id", sql.Int, id)
       .input("pais", sql.VarChar(3), pais)
-      .query(`DELETE FROM [user].areas WHERE id_area = @id AND pais = @pais;`);
+      .query(`DELETE FROM [user].areas WHERE id_area = @id AND (pais = @pais OR (@pais = 'NIC' AND pais = 'NI'));`);
     if (!r.rowsAffected[0]) return res.status(404).json({ mensaje: "No se encontró el área." });
     res.json({ mensaje: "Área eliminada." });
   } catch (err) {
@@ -146,13 +151,13 @@ async function validarDepartamento(pool, pais, name, id_area, usuario) {
   const area = await pool.request()
     .input("id_area", sql.Int, id_area)
     .input("pais", sql.VarChar(3), pais)
-    .query(`SELECT TOP 1 1 AS x FROM [user].areas WHERE id_area = @id_area AND pais = @pais;`);
+    .query(`SELECT TOP 1 1 AS x FROM [user].areas WHERE id_area = @id_area AND (pais = @pais OR (@pais = 'NIC' AND pais = 'NI'));`);
   if (!area.recordset.length) return "El área seleccionada no existe.";
   return null;
 }
 
 router.get("/departamentos", async (req, res) => {
-  const pais = texto(req.query.pais);
+  const pais = leerPais(req.query.pais);
   if (!PAISES_VALIDOS.includes(pais)) return res.status(400).json({ mensaje: "País inválido." });
   try {
     const pool = await getPool();
@@ -162,7 +167,7 @@ router.get("/departamentos", async (req, res) => {
              (SELECT COUNT(*) FROM [user].positions p WHERE p.id_department = d.id_department) AS total_posiciones
       FROM [user].departments d
       LEFT JOIN [user].areas a ON a.id_area = d.id_area
-      WHERE d.pais = @pais
+      WHERE (d.pais = @pais OR (@pais = 'NIC' AND d.pais = 'NI'))
       ORDER BY d.name;`);
     res.json(r.recordset);
   } catch (err) {
@@ -171,7 +176,7 @@ router.get("/departamentos", async (req, res) => {
 });
 
 router.post("/departamentos", async (req, res) => {
-  const pais = texto(req.body?.pais);
+  const pais = leerPais(req.body?.pais);
   const name = texto(req.body?.name);
   const id_area = idValido(req.body?.id_area);
   const usuario = texto(req.body?.usuario);
@@ -184,7 +189,7 @@ router.post("/departamentos", async (req, res) => {
       .input("pais", sql.VarChar(3), pais)
       .input("id_area", sql.Int, id_area)
       .input("name", sql.NVarChar(MAX), name)
-      .query(`SELECT TOP 1 1 AS x FROM [user].departments WHERE pais = @pais AND id_area = @id_area AND name = @name;`);
+      .query(`SELECT TOP 1 1 AS x FROM [user].departments WHERE (pais = @pais OR (@pais = 'NIC' AND pais = 'NI')) AND id_area = @id_area AND name = @name;`);
     if (existe.recordset.length)
       return res.status(409).json({ mensaje: `Ya existe el departamento "${name}" en esa área.` });
 
@@ -203,7 +208,7 @@ router.post("/departamentos", async (req, res) => {
 
 router.put("/departamentos/:id", async (req, res) => {
   const id = idValido(req.params.id);
-  const pais = texto(req.body?.pais);
+  const pais = leerPais(req.body?.pais);
   const name = texto(req.body?.name);
   const id_area = idValido(req.body?.id_area);
   const usuario = texto(req.body?.usuario);
@@ -219,7 +224,7 @@ router.put("/departamentos/:id", async (req, res) => {
       .input("id_area", sql.Int, id_area)
       .input("name", sql.NVarChar(MAX), name)
       .query(`SELECT TOP 1 1 AS x FROM [user].departments
-              WHERE pais = @pais AND id_area = @id_area AND name = @name AND id_department <> @id;`);
+              WHERE (pais = @pais OR (@pais = 'NIC' AND pais = 'NI')) AND id_area = @id_area AND name = @name AND id_department <> @id;`);
     if (existe.recordset.length)
       return res.status(409).json({ mensaje: `Ya existe el departamento "${name}" en esa área.` });
 
@@ -231,7 +236,7 @@ router.put("/departamentos/:id", async (req, res) => {
       .input("usuario", sql.NVarChar(MAX), usuario)
       .query(`UPDATE [user].departments
               SET id_area = @id_area, name = @name, Modified = SYSDATETIME(), ModifiedBy = @usuario
-              WHERE id_department = @id AND pais = @pais;`);
+              WHERE id_department = @id AND (pais = @pais OR (@pais = 'NIC' AND pais = 'NI'));`);
     if (!r.rowsAffected[0]) return res.status(404).json({ mensaje: "No se encontró el departamento." });
 
     // Mantener área y departamento al día en las posiciones
@@ -251,7 +256,7 @@ router.put("/departamentos/:id", async (req, res) => {
 
 router.delete("/departamentos/:id", async (req, res) => {
   const id = idValido(req.params.id);
-  const pais = texto(req.query.pais);
+  const pais = leerPais(req.query.pais);
   if (!id || !PAISES_VALIDOS.includes(pais)) return res.status(400).json({ mensaje: "Datos inválidos." });
   try {
     const pool = await getPool();
@@ -267,7 +272,7 @@ router.delete("/departamentos/:id", async (req, res) => {
     const r = await pool.request()
       .input("id", sql.Int, id)
       .input("pais", sql.VarChar(3), pais)
-      .query(`DELETE FROM [user].departments WHERE id_department = @id AND pais = @pais;`);
+      .query(`DELETE FROM [user].departments WHERE id_department = @id AND (pais = @pais OR (@pais = 'NIC' AND pais = 'NI'));`);
     if (!r.rowsAffected[0]) return res.status(404).json({ mensaje: "No se encontró el departamento." });
     res.json({ mensaje: "Departamento eliminado." });
   } catch (err) {
@@ -300,19 +305,19 @@ async function datosDepartamento(pool, pais, id_department) {
     .query(`SELECT d.id_department, d.name AS department, a.id_area, a.name AS area
             FROM [user].departments d
             JOIN [user].areas a ON a.id_area = d.id_area
-            WHERE d.id_department = @id AND d.pais = @pais;`);
+            WHERE d.id_department = @id AND (d.pais = @pais OR (@pais = 'NIC' AND d.pais = 'NI'));`);
   return r.recordset[0] ?? null;
 }
 
 router.get("/posiciones", async (req, res) => {
-  const pais = texto(req.query.pais);
+  const pais = leerPais(req.query.pais);
   if (!PAISES_VALIDOS.includes(pais)) return res.status(400).json({ mensaje: "País inválido." });
   try {
     const pool = await getPool();
     const r = await pool.request().input("pais", sql.VarChar(3), pais).query(`
       SELECT ${COLUMNAS_POSICION}
       FROM [user].positions
-      WHERE country = @pais
+      WHERE (country = @pais OR (@pais = 'NIC' AND country = 'NI'))
       ORDER BY area, department, name_position;`);
     res.json(r.recordset);
   } catch (err) {
@@ -321,7 +326,7 @@ router.get("/posiciones", async (req, res) => {
 });
 
 router.post("/posiciones", async (req, res) => {
-  const pais = texto(req.body?.pais);
+  const pais = leerPais(req.body?.pais);
   const name = texto(req.body?.name);
   const id_department = idValido(req.body?.id_department);
   const usuario = texto(req.body?.usuario);
@@ -338,7 +343,7 @@ router.post("/posiciones", async (req, res) => {
       .input("id_department", sql.Int, id_department)
       .input("name", sql.NVarChar(MAX), name)
       .query(`SELECT TOP 1 1 AS x FROM [user].positions
-              WHERE country = @pais AND id_department = @id_department AND name_position = @name;`);
+              WHERE (country = @pais OR (@pais = 'NIC' AND country = 'NI')) AND id_department = @id_department AND name_position = @name;`);
     if (existe.recordset.length)
       return res.status(409).json({ mensaje: `Ya existe la posición "${name}" en ese departamento.` });
 
@@ -373,7 +378,7 @@ router.post("/posiciones", async (req, res) => {
 
 router.put("/posiciones/:id", async (req, res) => {
   const id = idValido(req.params.id);
-  const pais = texto(req.body?.pais);
+  const pais = leerPais(req.body?.pais);
   const name = texto(req.body?.name);
   const id_department = idValido(req.body?.id_department);
   const activo = req.body?.activo === false ? 0 : 1;
@@ -393,7 +398,7 @@ router.put("/posiciones/:id", async (req, res) => {
       .input("id_department", sql.Int, id_department)
       .input("name", sql.NVarChar(MAX), name)
       .query(`SELECT TOP 1 1 AS x FROM [user].positions
-              WHERE country = @pais AND id_department = @id_department AND name_position = @name AND position_id <> @id;`);
+              WHERE (country = @pais OR (@pais = 'NIC' AND country = 'NI')) AND id_department = @id_department AND name_position = @name AND position_id <> @id;`);
     if (existe.recordset.length)
       return res.status(409).json({ mensaje: `Ya existe la posición "${name}" en ese departamento.` });
 
@@ -411,7 +416,7 @@ router.put("/posiciones/:id", async (req, res) => {
               SET id_area = @id_area, id_department = @id_department, area = @area, department = @department,
                   name_position = @name, status_position = @activo,
                   modified_at = SYSDATETIME(), modified_by = @usuario
-              WHERE position_id = @id AND country = @pais;`);
+              WHERE position_id = @id AND (country = @pais OR (@pais = 'NIC' AND country = 'NI'));`);
     if (!r.rowsAffected[0]) return res.status(404).json({ mensaje: "No se encontró la posición." });
     res.json({ mensaje: "Posición actualizada." });
   } catch (err) {
@@ -421,14 +426,14 @@ router.put("/posiciones/:id", async (req, res) => {
 
 router.delete("/posiciones/:id", async (req, res) => {
   const id = idValido(req.params.id);
-  const pais = texto(req.query.pais);
+  const pais = leerPais(req.query.pais);
   if (!id || !PAISES_VALIDOS.includes(pais)) return res.status(400).json({ mensaje: "Datos inválidos." });
   try {
     const pool = await getPool();
     const r = await pool.request()
       .input("id", sql.Int, id)
       .input("pais", sql.VarChar(3), pais)
-      .query(`DELETE FROM [user].positions WHERE position_id = @id AND country = @pais;`);
+      .query(`DELETE FROM [user].positions WHERE position_id = @id AND (country = @pais OR (@pais = 'NIC' AND country = 'NI'));`);
     if (!r.rowsAffected[0]) return res.status(404).json({ mensaje: "No se encontró la posición." });
     res.json({ mensaje: "Posición eliminada." });
   } catch (err) {

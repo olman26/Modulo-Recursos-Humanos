@@ -71,7 +71,7 @@ const ORGANIZACIONES_BASE = ["LOTO", "LOVEO", "Intercompany-CBN"];
 const ORGANIZACIONES: Record<PaisCode, string[]> = {
   HN: ORGANIZACIONES_BASE,
   LV: ORGANIZACIONES_BASE,
-  SV: ORGANIZACIONES_BASE,
+  SV: ["LOTO"],
   NI: ["LOTO", "TENSA"],
 };
 const VEHICULOS = ["Turismo", "Camioneta", "Pick-up"];
@@ -97,7 +97,45 @@ const HONDURAS: Record<string, string[]> = {
   "Santa Bárbara": ["Santa Bárbara", "Arada", "Atima", "Azacualpa", "Ceguaca", "Concepción del Norte", "Concepción del Sur", "Chinda", "El Níspero", "Gualala", "Ilama", "Las Vegas", "Macuelizo", "Naranjito", "Nuevo Celilac", "Nueva Frontera", "Petoa", "Protección", "Quimistán", "San Francisco de Ojuera", "San José de las Colinas", "San Luis", "San Marcos", "San Nicolás", "San Pedro Zacapa", "San Vicente Centenario", "Santa Rita", "Trinidad"],
   "Valle": ["Nacaome", "Alianza", "Amapala", "Aramecina", "Caridad", "Goascorán", "Langue", "San Francisco de Coray", "San Lorenzo"],
   "Yoro": ["Yoro", "Arenal", "El Negrito", "El Progreso", "Jocón", "Morazán", "Olanchito", "Santa Rita", "Sulaco", "Victoria", "Yorito"],};
-const USA_GEOGRAFIA_HN: Record<PaisCode, boolean> = { HN: true, LV: true, SV: false, NI: false };
+const EL_SALVADOR: Record<string, string[]> = {
+  "Ahuachapán": ["Ahuachapán", "Apaneca", "Atiquizaya", "Concepción de Ataco", "El Refugio", "Guaymango", "Jujutla", "San Francisco Menéndez", "San Lorenzo", "San Pedro Puxtla", "Tacuba", "Turín"],
+  "Cabañas": ["Cinquera", "Dolores", "Guacotecti", "Ilobasco", "Jutiapa", "San Isidro", "Sensuntepeque", "Tejutepeque", "Victoria"],
+  "Chalatenango": ["Agua Caliente", "Arcatao", "Azacualpa", "Chalatenango", "Citalá", "Comalapa", "Concepción Quezaltepeque", "Dulce Nombre de María", "El Carrizal", "El Paraíso", "La Laguna", "La Palma", "La Reina", "Las Vueltas", "Nombre de Jesús", "Nueva Concepción", "Nueva Trinidad", "Ojos de Agua", "Potonico", "San Antonio Los Ranchos", "San Antonio de la Cruz", "San Fernando", "San Francisco Lempa", "San Francisco Morazán", "San Ignacio", "San Isidro Labrador", "San José Cancasque", "San José Las Flores", "San Luis del Carmen", "San Miguel de Mercedes", "San Rafael", "Santa Rita", "Tejutla"],
+  "Cuscatlán": ["Candelaria", "Cojutepeque", "El Carmen", "El Rosario", "Monte San Juan", "Oratorio de Concepción", "San Bartolomé Perulapía", "San Cristóbal", "San José Guayabal", "San Pedro Perulapán", "San Rafael Cedros", "San Ramón", "Santa Cruz Analquito", "Santa Cruz Michapa", "Suchitoto", "Tenancingo"],
+  "La Libertad": ["Antiguo Cuscatlán", "Chiltiupán", "Ciudad Arce", "Colón", "Comasagua", "Huizúcar", "Jayaque", "Jicalapa", "La Libertad", "Nuevo Cuscatlán", "Quezaltepeque", "Sacacoyo", "San José Villanueva", "San Juan Opico", "San Matías", "San Pablo Tacachico", "Santa Tecla", "Talnique", "Tamanique", "Teotepeque", "Tepecoyo", "Zaragoza"],
+  "La Paz": ["Cuyultitán", "El Rosario", "Jerusalén", "Mercedes La Ceiba", "Olocuilta", "Paraíso de Osorio", "San Antonio Masahuat", "San Emigdio", "San Francisco Chinameca", "San Juan Nonualco", "San Juan Talpa", "San Juan Tepezontes", "San Luis La Herradura", "San Luis Talpa", "San Miguel Tepezontes", "San Pedro Masahuat", "San Pedro Nonualco", "San Rafael Obrajuelo", "Santa María Ostuma", "Santiago Nonualco", "Tapalhuaca", "Zacatecoluca"],
+  "La Unión": ["Anamorós", "Bolívar", "Concepción de Oriente", "Conchagua", "El Carmen", "El Sauce", "Intipucá", "La Unión", "Lilisque", "Meanguera del Golfo", "Nueva Esparta", "Pasaquina", "Polorós", "San Alejo", "San José", "Santa Rosa de Lima", "Yayantique", "Yucuaiquín"],
+  "Morazán": ["Arambala", "Cacaopera", "Chilanga", "Corinto", "Delicias de Concepción", "El Divisadero", "El Rosario", "Gualococti", "Guatajiagua", "Joateca", "Jocoaitique", "Jocoro", "Lolotiquillo", "Meanguera", "Osicala", "Perquín", "San Carlos", "San Fernando", "San Francisco Gotera", "San Isidro", "San Simón", "Sensembra", "Sociedad", "Torola", "Yamabal", "Yoloaiquín"],
+  "San Miguel": ["Carolina", "Chapeltique", "Chinameca", "Chirilagua", "Ciudad Barrios", "Comacarán", "El Tránsito", "Lolotique", "Moncagua", "Nueva Guadalupe", "Nuevo Edén de San Juan", "Quelepa", "San Antonio del Mosco", "San Gerardo", "San Jorge", "San Luis de la Reina", "San Miguel", "San Rafael Oriente", "Sesori", "Uluazapa"],
+  "San Salvador": ["Aguilares", "Apopa", "Ayutuxtepeque", "Ciudad Delgado", "Cuscatancingo", "El Paisnal", "Guazapa", "Ilopango", "Mejicanos", "Nejapa", "Panchimalco", "Rosario de Mora", "San Marcos", "San Martín", "San Salvador", "Santiago Texacuangos", "Santo Tomás", "Soyapango", "Tonacatepeque"],
+  "San Vicente": ["Apastepeque", "Guadalupe", "San Cayetano Istepeque", "San Esteban Catarina", "San Ildefonso", "San Lorenzo", "San Sebastián", "San Vicente", "Santa Clara", "Santo Domingo", "Tecoluca", "Tepetitán", "Verapaz"],
+  "Santa Ana": ["Candelaria de la Frontera", "Chalchuapa", "Coatepeque", "El Congo", "El Porvenir", "Masahuat", "Metapán", "San Antonio Pajonal", "San Sebastián Salitrillo", "Santa Ana", "Santa Rosa Guachipilín", "Santiago de la Frontera", "Texistepeque"],
+  "Sonsonate": ["Acajutla", "Armenia", "Caluco", "Cuisnahuat", "Izalco", "Juayúa", "Nahuizalco", "Nahulingo", "Salcoatitán", "San Antonio del Monte", "San Julián", "Santa Catarina Masahuat", "Santa Isabel Ishuatán", "Santo Domingo de Guzmán", "Sonsonate", "Sonzacate"],
+  "Usulután": ["Alegría", "Berlín", "California", "Concepción Batres", "El Triunfo", "Ereguayquín", "Estanzuelas", "Jiquilisco", "Jucuapa", "Jucuarán", "Mercedes Umaña", "Nueva Granada", "Ozatlán", "Puerto El Triunfo", "San Agustín", "San Buenaventura", "San Dionisio", "San Francisco Javier", "Santa Elena", "Santa María", "Santiago de María", "Tecapán", "Usulután"],
+};
+
+const NICARAGUA: Record<string, string[]> = {
+  "Boaco": ["Boaco", "Camoapa", "San José de los Remates", "San Lorenzo", "Santa Lucía", "Teustepe"],
+  "Carazo": ["Diriamba", "Dolores", "El Rosario", "Jinotepe", "La Conquista", "La Paz de Carazo", "San Marcos", "Santa Teresa"],
+  "Chinandega": ["Chichigalpa", "Chinandega", "Cinco Pinos", "Corinto", "El Realejo", "El Viejo", "Posoltega", "Puerto Morazán", "San Francisco del Norte", "San Pedro del Norte", "Santo Tomás del Norte", "Somotillo", "Villanueva"],
+  "Chontales": ["Acoyapa", "Comalapa", "El Coral", "Juigalpa", "La Libertad", "San Francisco de Cuapa", "San Pedro de Lóvago", "Santo Domingo", "Santo Tomás", "Villa Sandino"],
+  "Estelí": ["Condega", "Estelí", "La Trinidad", "Pueblo Nuevo", "San Juan de Limay", "San Nicolás"],
+  "Granada": ["Diriomo", "Diriá", "Granada", "Nandaime"],
+  "Jinotega": ["El Cuá", "Jinotega", "La Concordia", "San José de Bocay", "San Rafael del Norte", "San Sebastián de Yalí", "Santa María de Pantasma", "Wiwilí de Jinotega"],
+  "León": ["Achuapa", "El Jicaral", "El Sauce", "La Paz Centro", "Larreynaga", "León", "Nagarote", "Quezalguaque", "Santa Rosa del Peñón", "Telica"],
+  "Madriz": ["Las Sabanas", "Palacagüina", "San José de Cusmapa", "San Juan de Río Coco", "San Lucas", "Somoto", "Telpaneca", "Totogalpa", "Yalagüina"],
+  "Managua": ["Ciudad Sandino", "El Crucero", "Managua", "Mateare", "San Francisco Libre", "San Rafael del Sur", "Ticuantepe", "Tipitapa", "Villa El Carmen"],
+  "Masaya": ["Catarina", "La Concepción", "Masatepe", "Masaya", "Nandasmo", "Nindirí", "Niquinohomo", "San Juan de Oriente", "Tisma"],
+  "Matagalpa": ["Ciudad Darío", "El Tuma - La Dalia", "Esquipulas", "Matagalpa", "Matiguás", "Muy Muy", "Rancho Grande", "Río Blanco", "San Dionisio", "San Isidro", "San Ramón", "Sébaco", "Terrabona"],
+  "Nueva Segovia": ["Ciudad Antigua", "Dipilto", "El Jícaro", "Jalapa", "Macuelizo", "Mozonte", "Murra", "Ocotal", "Quilalí", "San Fernando", "Santa María", "Wiwilí de Nueva Segovia"],
+  "Región Autónoma Costa Caribe Norte": ["Bonanza", "Mulukukú", "Prinzapolka", "Puerto Cabezas (Bilwi)", "Rosita", "Siuna", "Waslala", "Waspam"],
+  "Región Autónoma Costa Caribe Sur": ["Bluefields", "Corn Island", "Desembocadura de Río Grande", "El Ayote", "El Rama", "El Tortuguero", "Kukra Hill", "La Cruz de Río Grande", "Laguna de Perlas", "Muelle de los Bueyes", "Nueva Guinea", "Paiwas"],
+  "Rivas": ["Altagracia", "Belén", "Buenos Aires", "Cárdenas", "Moyogalpa", "Potosí", "Rivas", "San Jorge", "San Juan del Sur", "Tola"],
+  "Río San Juan": ["El Almendro", "El Castillo", "Morrito", "San Carlos", "San Juan de Nicaragua", "San Miguelito"],
+};
+
+// Departamentos y municipios de residencia según el país
+const GEOGRAFIA: Record<PaisCode, Record<string, string[]>> = { HN: HONDURAS, LV: HONDURAS, SV: EL_SALVADOR, NI: NICARAGUA };
 
 // Une la lista fija con lo que ya existe en la base, sin repetir
 function unir(...listas: (string[] | undefined)[]) {
@@ -336,8 +374,8 @@ export default function NuevoIngreso() {
     [pais, datos, soloOficial]);
   const bancos = useMemo(() => (soloOficial ? BANCOS[pais] : unir(BANCOS[pais], datos?.valores.bank)), [pais, datos, soloOficial]);
   const jornadas = useMemo(() => (pais === "NI" ? JORNADAS.NI : unir(JORNADAS[pais], datos?.valores.workday)), [pais, datos]);
-  const geografiaHN = USA_GEOGRAFIA_HN[pais];
-  const municipios = geografiaHN ? HONDURAS[f.department_geographic] ?? [] : [];
+  const geografia = GEOGRAFIA[pais];
+  const municipios = geografia[f.department_geographic] ?? [];
 
   const set = <K extends keyof Formulario>(k: K, v: Formulario[K]) => {
     setF((p) => ({ ...p, [k]: v }));
@@ -711,23 +749,14 @@ export default function NuevoIngreso() {
             <div className="grid gap-5 sm:grid-cols-2">
               {lista("bank", "Banco", bancos, { icon: Landmark })}
               {texto("bankaccount", "Cuenta bancaria", { icon: Hash })}
-              {geografiaHN ? (
-                <>
-                  {lista("department_geographic", "Departamento de residencia", Object.keys(HONDURAS), {
-                    icon: MapPin,
-                    alCambiar: (v) => setF((p) => ({ ...p, department_geographic: v, municipality: "" })),
-                  })}
-                  {lista("municipality", "Municipio", municipios, {
-                    icon: MapPin, deshabilitado: !f.department_geographic,
-                    vacio: f.department_geographic ? `Seleccionar municipio (${municipios.length})…` : "Primero elige el departamento",
-                  })}
-                </>
-              ) : (
-                <>
-                  {texto("department_geographic", "Departamento de residencia", { icon: MapPin })}
-                  {texto("municipality", "Municipio", { icon: MapPin })}
-                </>
-              )}
+              {lista("department_geographic", "Departamento de residencia", Object.keys(geografia).sort((a, b) => a.localeCompare(b, "es")), {
+                icon: MapPin,
+                alCambiar: (v) => setF((p) => ({ ...p, department_geographic: v, municipality: "" })),
+              })}
+              {lista("municipality", "Municipio", municipios, {
+                icon: MapPin, deshabilitado: !f.department_geographic,
+                vacio: f.department_geographic ? `Seleccionar municipio (${municipios.length})…` : "Primero elige el departamento",
+              })}
               {texto("city", "Ciudad")}
               {texto("neighborhood", "Colonia / Barrio")}
               <Campo id="address" label="Dirección" ancho>
