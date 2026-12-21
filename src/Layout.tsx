@@ -1,12 +1,9 @@
 import { useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { UserPlus, Users, Network, LogOut, Menu, X, ChevronsLeft, ChevronsRight } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { PAISES, usePais } from "./PaisContext";
 import Bandera from "./Bandera";
-
-const USUARIO = "Olman Martinez";
-const CARGO = "Desarrollo";
 
 const MENU: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/nuevo-ingreso", label: "Nuevo Ingreso", icon: UserPlus },
@@ -14,13 +11,30 @@ const MENU: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/estructura", label: "Estructura Organizacional", icon: Network },
 ];
 
+// Nombre bonito del permiso que se muestra debajo del usuario
+const ROL: Record<string, string> = {
+  administrador: "Administrador regional",
+  adminhn: "Administrador Honduras",
+  adminsv: "Administrador El Salvador",
+  adminni: "Administrador Nicaragua",
+};
+const clave = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
 export default function Layout() {
-  const { pais } = usePais();
+  const { pais, permitidos, estado, nombre, opciones } = usePais();
   const { pathname } = useLocation();
   const [colapsado, setColapsado] = useState(false);
   const [abiertoMovil, setAbiertoMovil] = useState(false);
+
+  // Sin acceso validado no se entra a ninguna pantalla: vuelve a la portada
+  if (estado !== "listo" || !permitidos.includes(pais)) return <Navigate to="/" replace />;
+
   const titulo = MENU.find((m) => m.to === pathname)?.label ?? "Página";
-  const iniciales = USUARIO.split(" ").map((p) => p[0]).slice(0, 2).join("");
+  const iniciales = (nombre || "?").split(" ").filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  const cargo = opciones.some((o) => clave(o) === "administrador")
+    ? ROL.administrador
+    : opciones.map((o) => ROL[clave(o)] ?? o).join(" · ");
+  const puedeCambiar = permitidos.length > 1;
   const ocultar = colapsado ? "lg:hidden" : "";
 
   return (
@@ -61,7 +75,9 @@ export default function Layout() {
               <p className="text-[11px] uppercase tracking-wider text-blue-200">País</p>
               <p className="truncate text-sm font-semibold">{PAISES[pais].nombre}</p>
             </div>
-            <Link to="/" className={`text-xs font-semibold text-loto-naranja hover:underline ${ocultar}`}>Cambiar</Link>
+            {puedeCambiar && (
+              <Link to="/" className={`text-xs font-semibold text-loto-naranja hover:underline ${ocultar}`}>Cambiar</Link>
+            )}
           </div>
         </div>
 
@@ -102,8 +118,8 @@ export default function Layout() {
               {iniciales}
             </div>
             <div className={`min-w-0 flex-1 leading-tight ${ocultar}`}>
-              <p className="truncate text-sm font-semibold">{USUARIO}</p>
-              <p className="truncate text-xs text-blue-200">{CARGO}</p>
+              <p className="truncate text-sm font-semibold">{nombre}</p>
+              <p className="truncate text-xs text-blue-200" title={cargo}>{cargo}</p>
             </div>
             <Link to="/" title="Salir a la portada" className={`rounded-lg p-2 text-blue-200 hover:bg-white/10 hover:text-white ${ocultar}`} aria-label="Salir a la portada">
               <LogOut size={18} />

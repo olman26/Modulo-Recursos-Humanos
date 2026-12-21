@@ -9,6 +9,7 @@ import usuariosRoutes from "./routes/usuarios.routes.js";
 import estructuraRoutes from "./routes/estructura.routes.js";
 import empleadosRoutes from "./routes/empleados.routes.js";
 import nuevoIngresoRoutes from "./routes/nuevoingreso.routes.js";
+import accesosRoutes from "./routes/accesos.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 3002;
@@ -34,6 +35,7 @@ app.use("/api/usuarios", usuariosRoutes);    // Nuevo Ingreso
 app.use("/api/nuevo-ingreso", nuevoIngresoRoutes); // Nuevo Ingreso (último código, jefes, guardar)
 app.use("/api/empleados", empleadosRoutes);  // Consulta de Empleados
 app.use("/api", estructuraRoutes);           // Áreas y Departamentos
+app.use("/api/accesos", accesosRoutes);          // Permisos por país (module 4)
 
 // Ruta de API que no existe
 app.use("/api", (_req, res) => res.status(404).json({ error: "Ruta no encontrada" }));

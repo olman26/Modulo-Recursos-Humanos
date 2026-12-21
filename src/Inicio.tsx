@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Clock } from "lucide-react";
+import { ArrowRight, Clock, Loader2, Lock, RefreshCw } from "lucide-react";
 import { PAISES, usePais } from "./PaisContext";
-import type { PaisCode } from "./PaisContext";
 import Bandera from "./Bandera";
 
-const USUARIO = "Olman Martinez";
 const VERSION = "1.0";
 
 const PARTICULAS = [
@@ -31,12 +29,13 @@ function useReloj() {
 }
 
 export default function Inicio() {
-  const { pais, setPais } = usePais();
+  const { pais, setPais, permitidos, estado, mensaje, nombre, correo, reintentar } = usePais();
   const ahora = useReloj();
   const hora = ahora.getHours();
   const saludo = hora < 12 ? "Buenos días" : hora < 18 ? "Buenas tardes" : "Buenas noches";
   const fecha = ahora.toLocaleDateString("es-HN", { weekday: "long", day: "numeric", month: "long" });
   const reloj = ahora.toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const listo = estado === "listo";
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden bg-white">
@@ -74,37 +73,64 @@ export default function Inicio() {
 
         <div className="animate-aparecer mt-5" style={{ animationDelay: "250ms" }}>
           <p className="text-2xl font-semibold text-slate-600 md:text-3xl">{saludo}</p>
-          <p className="mt-1 text-lg text-slate-500">{USUARIO}</p>
+          <p className="mt-1 text-lg text-slate-500">{nombre || "\u00A0"}</p>
         </div>
 
-        <div className="animate-aparecer mt-8 inline-flex gap-1 rounded-2xl border border-slate-200 bg-white/90 p-1.5 shadow-md backdrop-blur" style={{ animationDelay: "400ms" }}>
-          {(Object.keys(PAISES) as PaisCode[]).map((code) => (
-            <button
-              key={code}
-              onClick={() => setPais(code)}
-              aria-pressed={pais === code}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold outline-none transition-all focus-visible:ring-2 focus-visible:ring-loto-naranja ${
-                pais === code ? "bg-loto-azul text-white shadow-md shadow-loto-azul/30" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-              }`}
+        {estado === "cargando" && (
+          <div className="animate-aparecer mt-8 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white/90 px-5 py-3 text-sm font-semibold text-slate-500 shadow-md" role="status">
+            <Loader2 size={18} className="animate-spin text-loto-azul" /> Validando sus accesos...
+          </div>
+        )}
+
+        {(estado === "sin-acceso" || estado === "error") && (
+          <div className="animate-aparecer mt-8 max-w-md rounded-2xl border border-red-200 bg-red-50 px-6 py-5 text-left shadow-md" role="alert">
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-100 text-red-600"><Lock size={20} /></span>
+              <p className="font-bold text-red-700">{estado === "sin-acceso" ? "Sin acceso al módulo" : "No se pudo validar el acceso"}</p>
+            </div>
+            <p className="mt-3 text-sm text-red-700">{mensaje}</p>
+            {correo && <p className="mt-1 text-xs text-red-500">Usuario: {correo}</p>}
+            {estado === "error" && (
+              <button type="button" onClick={reintentar} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100">
+                <RefreshCw size={15} /> Reintentar
+              </button>
+            )}
+          </div>
+        )}
+
+        {listo && (
+          <>
+            <div className="animate-aparecer mt-8 inline-flex flex-wrap justify-center gap-1 rounded-2xl border border-slate-200 bg-white/90 p-1.5 shadow-md backdrop-blur" style={{ animationDelay: "400ms" }}>
+              {permitidos.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setPais(code)}
+                  aria-pressed={pais === code}
+                  className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold outline-none transition-all focus-visible:ring-2 focus-visible:ring-loto-naranja ${
+                    pais === code ? "bg-loto-azul text-white shadow-md shadow-loto-azul/30" : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  }`}
+                >
+                  <Bandera pais={code} />
+                  {PAISES[code].nombre}
+                </button>
+              ))}
+            </div>
+
+            {/* Botón único */}
+            <Link
+              to="/nuevo-ingreso"
+              className="animate-aparecer group relative mt-10 inline-flex items-center gap-4 overflow-hidden rounded-full bg-gradient-to-r from-loto-naranja to-loto-naranja-oscuro py-3 pl-10 pr-3 text-xl font-bold text-white shadow-2xl shadow-loto-naranja/40 transition duration-300 hover:-translate-y-1 hover:shadow-loto-naranja/60 md:text-2xl"
+              style={{ animationDelay: "550ms" }}
             >
-              <Bandera pais={code} />
-              {PAISES[code].nombre}
-            </button>
-          ))}
-        </div>
-
-        {/* Botón único */}
-        <Link
-          to="/nuevo-ingreso"
-          className="animate-aparecer group relative mt-10 inline-flex items-center gap-4 overflow-hidden rounded-full bg-gradient-to-r from-loto-naranja to-loto-naranja-oscuro py-3 pl-10 pr-3 text-xl font-bold text-white shadow-2xl shadow-loto-naranja/40 transition duration-300 hover:-translate-y-1 hover:shadow-loto-naranja/60 md:text-2xl"
-          style={{ animationDelay: "550ms" }}
-        >
-          <span className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-white/30 blur-sm transition-all duration-700 group-hover:left-[120%]" />
-          <span className="relative">Ingresar</span>
-          <span className="relative grid h-12 w-12 place-items-center rounded-full bg-white text-loto-naranja-oscuro shadow-md transition duration-300 group-hover:translate-x-1 md:h-14 md:w-14">
-            <ArrowRight size={26} strokeWidth={2.5} />
-          </span>
-        </Link>
+              <span className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-white/30 blur-sm transition-all duration-700 group-hover:left-[120%]" />
+              <span className="relative">Ingresar</span>
+              <span className="relative grid h-12 w-12 place-items-center rounded-full bg-white text-loto-naranja-oscuro shadow-md transition duration-300 group-hover:translate-x-1 md:h-14 md:w-14">
+                <ArrowRight size={26} strokeWidth={2.5} />
+              </span>
+            </Link>
+          </>
+        )}
 
         <span className="animate-aparecer mt-8 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500" style={{ animationDelay: "650ms" }}>
           Versión {VERSION}
