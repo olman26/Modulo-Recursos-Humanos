@@ -14,7 +14,7 @@ import accesosRoutes, { exigirAcceso } from "./routes/accesos.routes.js";
 const app = express();
 const PORT = process.env.PORT || 3002;
 const aqui = path.dirname(fileURLToPath(import.meta.url));
-const DIST = path.join(aqui, "..", "dist"); // pantallas compiladas (npm.cmd run build)
+const DIST = path.join(aqui, "..", "frontend", "dist"); // pantallas compiladas (npm.cmd run build)
 
 app.set("trust proxy", true); // detrás del portal Lotoclik
 app.use(cors());
@@ -49,7 +49,7 @@ if (existsSync(DIST)) {
   app.use(express.static(DIST));
   app.use((_req, res) => res.sendFile(path.join(DIST, "index.html")));
 } else {
-  app.use((_req, res) => res.status(404).send("Falta la carpeta dist. Ejecute: npm.cmd run build"));
+  app.use((_req, res) => res.status(404).send("Falta la carpeta dist. Ejecute: npm.cmd run build (en la carpeta principal)"));
 }
 
 const servidor = app.listen(PORT, () => {
