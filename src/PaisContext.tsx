@@ -11,17 +11,15 @@ export const PAISES: Record<PaisCode, { nombre: string; bandera: string }> = {
 };
 
 /* =====================================================================
-   ACCESOS (module_id = 4 en [user].options)
-   Administrador -> todos · AdminHN -> HN y Loveo · AdminSV -> SV · AdminNI -> NI
-   El usuario se toma del inicio de sesión de Microsoft (Azure).
-   En la PC (npm run dev) se usa CORREO_DEV.
+   ACCESOS con el portal Lotoclik (module_id 4)
+   El servidor identifica al usuario con la credencial del portal y lee
+   sus roles: Administrador -> todos · AdminHN -> HN y Loveo ·
+   AdminSV -> SV · AdminNI -> NI
    ===================================================================== */
 const API_URL = import.meta.env.DEV ? "http://localhost:3002/api" : "/api";
-const CORREO_DEV = "omartinez@loto.hn";
-const NOMBRE_DEV = "Olman Martinez";
 const GUARDADO = "rrhh_pais";
 
-export type EstadoAcceso = "cargando" | "listo" | "sin-acceso" | "error";
+export type EstadoAcceso = "cargando" | "listo" | "sin-acceso" | "sin-portal" | "error";
 
 interface PaisContextType {
   pais: PaisCode;
@@ -37,24 +35,7 @@ interface PaisContextType {
 
 const PaisContext = createContext<PaisContextType | null>(null);
 
-type Reclamo = { typ: string; val: string };
-type AuthMe = { user_id?: string; user_claims?: Reclamo[] }[];
-
-async function obtenerUsuario(): Promise<{ correo: string; nombre: string } | null> {
-  try {
-    const r = await fetch("/.auth/me", { credentials: "include" });
-    if (r.ok) {
-      const datos = (await r.json()) as AuthMe;
-      const u = datos?.[0];
-      const reclamo = (...tipos: string[]) => u?.user_claims?.find((c) => tipos.includes(c.typ))?.val ?? "";
-      const correo = (u?.user_id || reclamo("preferred_username", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress", "email")).trim();
-      if (correo) return { correo, nombre: reclamo("name") || correo.split("@")[0] };
-    }
-  } catch {
-    /* sin inicio de sesión de Azure */
-  }
-  return import.meta.env.DEV ? { correo: CORREO_DEV, nombre: NOMBRE_DEV } : null;
-}
+type RespuestaAccesos = { correo?: string; nombre?: string; paises?: string[]; opciones?: string[]; codigo?: string; mensaje?: string };
 
 const leerGuardado = (): PaisCode | null => {
   const v = sessionStorage.getItem(GUARDADO);
@@ -76,26 +57,30 @@ export function PaisProvider({ children }: { children: ReactNode }) {
     (async () => {
       setEstado("cargando");
       setMensaje("");
-      const u = await obtenerUsuario();
-      if (!vivo) return;
-      if (!u) {
-        setEstado("error");
-        setMensaje("No se pudo identificar al usuario. Inicie sesión con su cuenta de Microsoft.");
-        return;
-      }
-      setCorreo(u.correo);
-      setNombre(u.nombre);
       try {
-        const r = await fetch(`${API_URL}/accesos?correo=${encodeURIComponent(u.correo)}`, { credentials: "include" });
-        const datos = await r.json().catch(() => ({}));
+        const r = await fetch(`${API_URL}/accesos`, { headers: { Accept: "application/json" } });
+        const datos = (await r.json().catch(() => ({}))) as RespuestaAccesos;
         if (!vivo) return;
-        if (!r.ok) throw new Error(datos?.mensaje || `Error ${r.status}`);
-        const lista = ((datos.paises ?? []) as string[]).filter((p): p is PaisCode => p in PAISES);
+        if (datos.correo) setCorreo(datos.correo);
+        if (r.status === 401) {
+          setEstado("sin-portal");
+          setMensaje(datos.mensaje || "Entre al Módulo de Recursos Humanos desde el portal Lotoclik.");
+          return;
+        }
+        if (r.status === 403) {
+          setEstado("sin-acceso");
+          setMensaje(datos.mensaje || "Su usuario no tiene acceso a este módulo. Solicítelo al administrador del portal.");
+          return;
+        }
+        if (!r.ok) throw new Error(datos.mensaje || `Error ${r.status}`);
+
+        const lista = (datos.paises ?? []).filter((p): p is PaisCode => p in PAISES);
+        setNombre(datos.nombre ?? "");
         setPermitidos(lista);
         setOpciones(datos.opciones ?? []);
         if (!lista.length) {
           setEstado("sin-acceso");
-          setMensaje("Su usuario no tiene acceso al Módulo de Recursos Humanos. Solicite el permiso a TI.");
+          setMensaje("Su usuario no tiene un rol en este módulo. Solicítelo al administrador del portal.");
           return;
         }
         setPaisInterno((actual) => (lista.includes(actual) ? actual : lista[0]));

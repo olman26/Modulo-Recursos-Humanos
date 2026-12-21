@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Clock, Loader2, Lock, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clock, Loader2, Lock, RefreshCw } from "lucide-react";
 import { PAISES, usePais } from "./PaisContext";
 import Bandera from "./Bandera";
+import { DESDE_PORTAL, recurso, volverAlPortal } from "./portal";
 
 const VERSION = "1.0";
 
@@ -20,9 +21,11 @@ const PARTICULAS = [
 ];
 
 function useReloj() {
-  const [ahora, setAhora] = useState(new Date());
+  const [ahora, setAhora] = useState<Date | null>(null);
   useEffect(() => {
-    const id = setInterval(() => setAhora(new Date()), 1000);
+    const actualizar = () => setAhora(new Date());
+    actualizar();
+    const id = setInterval(actualizar, 1000);
     return () => clearInterval(id);
   }, []);
   return ahora;
@@ -31,11 +34,14 @@ function useReloj() {
 export default function Inicio() {
   const { pais, setPais, permitidos, estado, mensaje, nombre, correo, reintentar } = usePais();
   const ahora = useReloj();
-  const hora = ahora.getHours();
+  const hora = ahora?.getHours() ?? 12;
   const saludo = hora < 12 ? "Buenos días" : hora < 18 ? "Buenas tardes" : "Buenas noches";
-  const fecha = ahora.toLocaleDateString("es-HN", { weekday: "long", day: "numeric", month: "long" });
-  const reloj = ahora.toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const fecha = ahora?.toLocaleDateString("es-HN", { weekday: "long", day: "numeric", month: "long" }) ?? "";
+  const reloj = ahora?.toLocaleTimeString("es-HN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) ?? "--:--:--";
+  const anio = ahora?.getFullYear();
   const listo = estado === "listo";
+  const bloqueado = estado === "sin-acceso" || estado === "sin-portal" || estado === "error";
+  const tituloBloqueo = estado === "sin-portal" ? "Entre desde el portal" : estado === "sin-acceso" ? "Sin acceso al módulo" : "No se pudo validar el acceso";
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden bg-white">
@@ -62,7 +68,7 @@ export default function Inicio() {
 
       <main className="relative flex flex-1 flex-col items-center justify-center px-6 pb-10 text-center">
         <div className="relative flex flex-col items-center">
-          <img src="/logo-loto.svg" alt="LOTO ¡Te cambia la vida!" className="animate-flotar relative h-40 w-auto drop-shadow-xl md:h-48" />
+          <img src={recurso("logo-loto.svg")} alt="LOTO ¡Te cambia la vida!" className="animate-flotar relative h-40 w-auto drop-shadow-xl md:h-48" />
           <div className="animate-sombra mt-2 h-3 w-28 rounded-full bg-slate-900/15 blur-md" />
         </div>
 
@@ -78,23 +84,30 @@ export default function Inicio() {
 
         {estado === "cargando" && (
           <div className="animate-aparecer mt-8 flex items-center gap-2 rounded-2xl border border-slate-200 bg-white/90 px-5 py-3 text-sm font-semibold text-slate-500 shadow-md" role="status">
-            <Loader2 size={18} className="animate-spin text-loto-azul" /> Validando sus accesos...
+            <Loader2 size={18} className="animate-spin text-loto-azul" /> Iniciando sesión...
           </div>
         )}
 
-        {(estado === "sin-acceso" || estado === "error") && (
+        {bloqueado && (
           <div className="animate-aparecer mt-8 max-w-md rounded-2xl border border-red-200 bg-red-50 px-6 py-5 text-left shadow-md" role="alert">
             <div className="flex items-center gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-100 text-red-600"><Lock size={20} /></span>
-              <p className="font-bold text-red-700">{estado === "sin-acceso" ? "Sin acceso al módulo" : "No se pudo validar el acceso"}</p>
+              <p className="font-bold text-red-700">{tituloBloqueo}</p>
             </div>
             <p className="mt-3 text-sm text-red-700">{mensaje}</p>
             {correo && <p className="mt-1 text-xs text-red-500">Usuario: {correo}</p>}
-            {estado === "error" && (
-              <button type="button" onClick={reintentar} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100">
-                <RefreshCw size={15} /> Reintentar
-              </button>
-            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {estado === "error" && (
+                <button type="button" onClick={reintentar} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100">
+                  <RefreshCw size={15} /> Reintentar
+                </button>
+              )}
+              {DESDE_PORTAL && (
+                <button type="button" onClick={volverAlPortal} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100">
+                  <ArrowLeft size={15} /> Volver al portal
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -138,7 +151,7 @@ export default function Inicio() {
       </main>
 
       <footer className="relative pb-5 text-center text-xs text-slate-400">
-        © {new Date().getFullYear()} Loterías Electrónicas de Honduras · Honduras · El Salvador · Nicaragua · Loveo
+        © {anio || ""} Loterías Electrónicas de Honduras · Honduras · El Salvador · Nicaragua · Loveo
       </footer>
     </div>
   );

@@ -4,6 +4,7 @@ import { UserPlus, Users, Network, LogOut, Menu, X, ChevronsLeft, ChevronsRight 
 import type { LucideIcon } from "lucide-react";
 import { PAISES, usePais } from "./PaisContext";
 import Bandera from "./Bandera";
+import { DESDE_PORTAL, recurso, volverAlPortal } from "./portal";
 
 const MENU: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/nuevo-ingreso", label: "Nuevo Ingreso", icon: UserPlus },
@@ -56,7 +57,7 @@ export default function Layout() {
         {/* Logo */}
         <div className="relative flex h-20 items-center gap-3 px-5">
           <Link to="/" className="shrink-0" aria-label="Ir a la portada">
-            <img src="/logo-loto.svg" alt="LOTO" className="h-11 w-auto drop-shadow-lg" />
+            <img src={recurso("logo-loto.svg")} alt="LOTO" className="h-11 w-auto drop-shadow-lg" />
           </Link>
           <div className={`leading-tight ${ocultar}`}>
             <p className="text-base font-bold">Recursos Humanos</p>
@@ -121,9 +122,15 @@ export default function Layout() {
               <p className="truncate text-sm font-semibold">{nombre}</p>
               <p className="truncate text-xs text-blue-200" title={cargo}>{cargo}</p>
             </div>
-            <Link to="/" title="Salir a la portada" className={`rounded-lg p-2 text-blue-200 hover:bg-white/10 hover:text-white ${ocultar}`} aria-label="Salir a la portada">
-              <LogOut size={18} />
-            </Link>
+            {DESDE_PORTAL ? (
+              <button type="button" onClick={volverAlPortal} title="Volver al portal Lotoclik" className={`rounded-lg p-2 text-blue-200 hover:bg-white/10 hover:text-white ${ocultar}`} aria-label="Volver al portal Lotoclik">
+                <LogOut size={18} />
+              </button>
+            ) : (
+              <Link to="/" title="Salir a la portada" className={`rounded-lg p-2 text-blue-200 hover:bg-white/10 hover:text-white ${ocultar}`} aria-label="Salir a la portada">
+                <LogOut size={18} />
+              </Link>
+            )}
           </div>
           <button
             onClick={() => setColapsado(!colapsado)}

@@ -6,10 +6,11 @@ import NuevoIngreso from "./NuevoIngreso";
 import EnConstruccion from "./EnConstruccion";
 import EstructuraOrganizacional from "./EstructuraOrganizacional";
 import ConsultaEmpleados from "./ConsultaEmpleados";
+import { PREFIJO_PORTAL } from "./portal";
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={PREFIJO_PORTAL || undefined}>
       <PaisProvider>
         <Routes>
           <Route path="/" element={<Inicio />} />
