@@ -7,11 +7,13 @@ import EnConstruccion from "./EnConstruccion";
 import EstructuraOrganizacional from "./EstructuraOrganizacional";
 import ConsultaEmpleados from "./ConsultaEmpleados";
 import { PREFIJO_PORTAL } from "./portal";
+import Inactividad from "./Inactividad";
 
 export default function App() {
   return (
     <BrowserRouter basename={PREFIJO_PORTAL || undefined}>
       <PaisProvider>
+        <Inactividad />
         <Routes>
           <Route path="/" element={<Inicio />} />
           <Route element={<Layout />}>
