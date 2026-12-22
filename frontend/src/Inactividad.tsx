@@ -11,7 +11,7 @@ import { DESDE_PORTAL, volverAlPortal } from "./portal";
      cuenta para todas.
    Para cambiar el tiempo, modifique MINUTOS.
    ===================================================================== */
-const MINUTOS = 3;
+const MINUTOS = 60;
 const AVISO_SEG = 60;
 const LIMITE_MS = MINUTOS * 60 * 1000;
 const CLAVE = "rrhh_ultima_actividad";
