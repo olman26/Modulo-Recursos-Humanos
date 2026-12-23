@@ -358,14 +358,13 @@ function resumenPorColaborador(filas) {
   for (const r of filas) {
     const k = r.correo;
     if (!mapa.has(k)) mapa.set(k, { "Código": r.codigo ?? "", "Colaborador": r.colaborador ?? "", "Correo": r.correo, "Área": r.area ?? "",
-      "Solicitudes": 0, "Días solicitados": 0, "Horas solicitadas": 0, "Días aprobados (Completada)": 0, "Horas aprobadas (Completada)": 0, "Vacaciones aprobadas (días)": 0 });
+      "Solicitudes": 0, "Días solicitados": 0, "Vacaciones aprobadas (días)": 0 });
     const x = mapa.get(k);
     const cant = Number(r.cantidad) || 0;
     const horas = String(r.unidad).toLowerCase().startsWith("hora");
     x["Solicitudes"] += 1;
-    x[horas ? "Horas solicitadas" : "Días solicitados"] += cant;
+    if (!horas) x["Días solicitados"] += cant;
     if (r.estado === "Completada") {
-      x[horas ? "Horas aprobadas (Completada)" : "Días aprobados (Completada)"] += cant;
       if (String(r.tipo).startsWith("Vacaci") && !horas) x["Vacaciones aprobadas (días)"] += cant;
     }
   }
@@ -406,7 +405,7 @@ router.get("/exportar/solicitudes", async (req, res) => {
     const meta = await leerMeta();
     const pool = await getPool();
     const r = await pool.request().input("paisSol", sql.NVarChar(3), paisSolicitudes(pais)).input("estado", sql.NVarChar(30), estado || null)
-      .query(sqlSolicitudes(meta.mapa, pais, "(@estado IS NULL OR s.status = @estado)"));
+      .query(sqlSolicitudes(meta.mapa, pais, `(@estado IS NULL OR s.status = @estado) AND ${condActivo(meta.mapa)}`)); // solo colaboradores activos (1)
     const filas = r.recordset;
     enviarExcel(res, nombreArchivo(`Solicitudes_${pais}_${estado || "Todas"}_${hoyTxt()}`) + ".xlsx", [
       ["Resumen por colaborador", resumenPorColaborador(filas)],
