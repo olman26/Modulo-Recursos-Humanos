@@ -302,7 +302,10 @@ router.get("/vacaciones-balance", async (req, res) => {
 /* ================= Solicitudes de vacaciones y exportaciones a Excel ================= */
 const ESTADOS_SOLICITUD = ["En Proceso", "Completada", "Denegada", "Cancelado"];
 const colU = (m, clave) => (m[clave] ? `u.[${m[clave]}]` : "NULL");
-const condActivo = (m) => (m.activo ? `CAST(u.[${m.activo}] AS NVARCHAR(20)) IN ('1','true','True','Activo','activo')` : "1=1");
+// Activo = 1 (o "true"/"Activo"). Los inactivos (2) y cualquier otro valor quedan fuera.
+const condActivo = (m) => (m.activo
+  ? `(TRY_CAST(LTRIM(RTRIM(CAST(u.[${m.activo}] AS NVARCHAR(20)))) AS INT) = 1 OR LOWER(LTRIM(RTRIM(CAST(u.[${m.activo}] AS NVARCHAR(20))))) IN ('true','activo'))`
+  : "1=1");
 const correoU = (m) => (m.correo ? `LOWER(LTRIM(RTRIM(u.[${m.correo}])))` : "NULL");
 // Países de usuarios_regional que usan la lista de un país (HN incluye Loveo)
 const paisesUsuarios = (pais) => (pais === "HN" ? "('HN','LV')" : pais === "LV" ? "('LV')" : `('${pais}')`);
@@ -412,8 +415,8 @@ router.get("/exportar/solicitudes", async (req, res) => {
   } catch (err) { falla(res, err, "exportar las solicitudes"); }
 });
 
-// Saldo de todos los colaboradores activos de un país (calculado desde las solicitudes)
-async function balancePais(pais, area) {
+// Datos para el balance: colaboradores activos + sus solicitudes + historial anterior
+async function datosBalance(pais, area) {
   const meta = await leerMeta();
   const m = meta.mapa;
   const pool = await getPool();
@@ -438,24 +441,70 @@ async function balancePais(pais, area) {
   const histId = new Map(), histCorreo = new Map();
   for (const h of hist?.recordset ?? []) { if (h.id_usuario) histId.set(h.id_usuario, Number(h.h) || 0); if (h.correo) histCorreo.set(h.correo, Number(h.h) || 0); }
 
-  const hoy = hoyLocal();
   return emp.recordset.map((e) => {
     const base = aFecha(e.contrato) ?? aFecha(e.ingreso);
     const filas = (porCorreo.get(e.correo) ?? []).filter((x) => !base || aFecha(x.dia) >= base);
-    const suma = (f) => filas.filter(f).reduce((s, x) => s + Number(x.q || 0), 0);
-    const vac = (st) => suma((x) => x.type_id === ID_VACACION && x.status === st && x.time_unit !== "Horas") + suma((x) => x.type_id === ID_VACACION && x.status === st && x.time_unit === "Horas") / HORAS_POR_DIA;
-    const historial = histId.get(e.id_usuario) ?? histCorreo.get(e.correo) ?? 0;
+    return { e, base, filas, historial: histId.get(e.id_usuario) ?? histCorreo.get(e.correo) ?? 0 };
+  });
+}
+
+// Días de vacación (Completada o En Proceso) hasta una fecha; las horas se pasan a días
+function vacacionesHasta(filas, estado, hasta) {
+  let t = 0;
+  for (const x of filas) {
+    if (x.type_id !== ID_VACACION || x.status !== estado) continue;
+    if (hasta && aFecha(x.dia) > hasta) continue;
+    t += x.time_unit === "Horas" ? Number(x.q || 0) / HORAS_POR_DIA : Number(x.q || 0);
+  }
+  return t;
+}
+
+// Saldo de todos los colaboradores activos de un país (calculado desde las solicitudes)
+async function balancePais(pais, area) {
+  const hoy = hoyLocal();
+  const datos = await datosBalance(pais, area);
+  return datos.map(({ e, base, filas, historial }) => {
     const ganados = diasAcumulados(pais, base, hoy);
-    const tomados = redondear(vac("Completada") + historial);
+    const tomados = redondear(vacacionesHasta(filas, "Completada") + historial);
     return {
       "Código": e.codigo ?? "", "Colaborador": e.colaborador ?? "", "Correo": e.correo ?? "",
       "Área": e.area ?? "", "Departamento": e.departamento ?? "", "Puesto": e.puesto ?? "",
       "Fecha base": isoFecha(base) ?? "", "Años de servicio": base ? redondear((hoy - base) / (365 * DIA_MS)) : "",
-      "Días ganados": ganados, "Días tomados": tomados, "Historial anterior": redondear(historial),
-      "Horas tomadas": redondear(suma((x) => x.status === "Completada" && x.time_unit === "Horas")),
-      "En proceso (días)": redondear(vac("En Proceso")),
+      "Días ganados": ganados, "Días tomados": tomados,
+      "En proceso (días)": redondear(vacacionesHasta(filas, "En Proceso")),
       "Saldo días": redondear(ganados - tomados),
     };
+  });
+}
+
+// Saldo por mes del año en curso: solo hasta el mes actual + diciembre proyectado
+const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+function encabezadoMensual() {
+  const mesActual = hoyLocal().getUTCMonth(); // 0 = enero
+  return ["Código", "Nombre", "Área", "Departamento", "Fecha de ingreso", ...MESES.slice(0, mesActual + 1), "Diciembre proyectado"];
+}
+
+async function balanceMensual(pais, area) {
+  const hoy = hoyLocal();
+  const anio = hoy.getUTCFullYear();
+  const mesActual = hoy.getUTCMonth();
+  const finDeMes = (mes) => new Date(Date.UTC(anio, mes + 1, 0)); // último día del mes
+  const datos = await datosBalance(pais, area);
+  return datos.map(({ e, base, filas, historial }) => {
+    const saldoAl = (fecha) => redondear(diasAcumulados(pais, base, fecha) - vacacionesHasta(filas, "Completada", fecha) - historial);
+    const fila = {
+      "Código": e.codigo ?? "", "Nombre": e.colaborador ?? "", "Área": e.area ?? "", "Departamento": e.departamento ?? "",
+      "Fecha de ingreso": isoFecha(base) ?? "",
+    };
+    for (let i = 0; i <= mesActual; i++) {
+      // Mes cerrado: saldo al último día. Mes en curso: saldo a hoy.
+      const corte = i === mesActual ? hoy : finDeMes(i);
+      fila[MESES[i]] = base && corte >= base ? saldoAl(corte) : "";
+    }
+    // Proyección al 31 de diciembre con lo tomado hasta hoy
+    const dic = finDeMes(11);
+    fila["Diciembre proyectado"] = base && dic >= base ? saldoAl(dic) : "";
+    return fila;
   });
 }
 
@@ -466,13 +515,17 @@ router.get("/exportar/balance", async (req, res) => {
   if (!paisValido(pais)) return res.status(400).json({ mensaje: "País inválido." });
   try {
     const filas = await balancePais(pais, area);
+    const mensual = await balanceMensual(pais, area);
     enviarExcel(res, nombreArchivo(`Balance_${pais}_${area || "Todas_las_areas"}_${hoyTxt()}`) + ".xlsx", [
       ["Balance activos", filas],
+      [`Saldo por mes ${hoyLocal().getUTCFullYear()}`, mensual, encabezadoMensual()],
       ["Cómo se calcula", [
         { "Concepto": "Días ganados", "Detalle": REGLAS_VACACIONES[pais]?.texto ?? "" },
         { "Concepto": "Fecha base", "Detalle": "Fecha de contrato; si no tiene, la fecha de ingreso." },
-        { "Concepto": "Días tomados", "Detalle": "Solicitudes de Vacación en estado Completada desde la fecha base + historial anterior al sistema." },
+        { "Concepto": "Días tomados", "Detalle": "Solicitudes de Vacación en estado Completada desde la fecha base (incluye el historial anterior al sistema)." },
         { "Concepto": "Saldo días", "Detalle": "Días ganados − Días tomados." },
+        { "Concepto": "Saldo por mes", "Detalle": "Saldo al último día de cada mes cerrado y, en el mes actual, saldo a hoy. Solo aparecen los meses hasta el mes en curso; vacío si aún no trabajaba." },
+        { "Concepto": "Diciembre proyectado", "Detalle": "Saldo que tendrá al 31 de diciembre con los días tomados hasta hoy (no resta solicitudes En Proceso)." },
         { "Concepto": "Generado", "Detalle": hoyTxt() },
       ]],
     ]);
