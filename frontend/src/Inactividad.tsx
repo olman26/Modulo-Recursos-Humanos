@@ -9,7 +9,7 @@ import { DESDE_PORTAL, volverAlPortal } from "./portal";
    - 1 minuto antes muestra un aviso con cuenta regresiva.
    - Si tiene la app abierta en varias pestañas, la actividad en una
      cuenta para todas.
-   Para cambiar el tiempo, modifique MINUTOS.
+   
    ===================================================================== */
 const MINUTOS = 60;
 const AVISO_SEG = 60;
