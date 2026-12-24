@@ -1,0 +1,80 @@
+# =====================================================================
+# Publicación a PRODUCCIÓN - Módulo de Recursos Humanos Regional
+# Se ejecuta solo cuando se sube a la rama "produccion" en Azure DevOps:
+#     git push origin main:produccion
+# (La rama main sigue publicando a DEV por GitHub Actions.)
+# =====================================================================
+trigger:
+  branches:
+    include:
+      - produccion
+
+pr: none
+
+variables:
+  # Nombre de la conexión de servicio creada en Azure DevOps
+  # (Project settings > Service connections)
+  azureSubscription: 'RRHH-Produccion'
+  # Nombre del App Service de producción en Azure
+  webAppName: 'ModuloRecursosHumanos-Prod'
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Build
+    displayName: Compilar
+    jobs:
+      - job: Build
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '24.x'
+            displayName: Instalar Node 24
+
+          - script: npm run build
+            displayName: Instalar dependencias y compilar frontend
+
+          - task: CopyFiles@2
+            displayName: Preparar paquete
+            inputs:
+              SourceFolder: '$(System.DefaultWorkingDirectory)'
+              Contents: |
+                **
+                !.git/**
+                !.github/**
+                !frontend/node_modules/**
+                !frontend/src/**
+                !**/.env
+              TargetFolder: '$(Build.ArtifactStagingDirectory)/app'
+
+          - task: ArchiveFiles@2
+            displayName: Comprimir
+            inputs:
+              rootFolderOrFile: '$(Build.ArtifactStagingDirectory)/app'
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: '$(Build.ArtifactStagingDirectory)/rrhh.zip'
+
+          - publish: '$(Build.ArtifactStagingDirectory)/rrhh.zip'
+            artifact: paquete
+
+  - stage: Deploy
+    displayName: Publicar en produccion
+    dependsOn: Build
+    jobs:
+      - deployment: Deploy
+        environment: 'RRHH-Produccion'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureWebApp@1
+                  displayName: Publicar en App Service
+                  inputs:
+                    azureSubscription: '$(azureSubscription)'
+                    appType: webAppLinux
+                    appName: '$(webAppName)'
+                    package: '$(Pipeline.Workspace)/paquete/rrhh.zip'
+                    runtimeStack: 'NODE|24-lts'
+                    startUpCommand: 'npm start'
